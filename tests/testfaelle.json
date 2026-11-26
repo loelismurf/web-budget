@@ -1,0 +1,22 @@
+{
+  "formeln": [
+    ["1 + 2 * 3", {}, 7],
+    ["(1 + 2) * 3", {}, 9],
+    ["-2 * -3", {}, 6],
+    ["10 / 0", {}, 0],
+    ["mround(1234.56 * 0.02, 0.05)", {}, 24.7],
+    ["mround(0.025, 0.05)", {}, 0.05],
+    ["mround(-0.025, 0.05)", {}, -0.05],
+    ["round(2.345, 2)", {}, 2.35],
+    ["round(-2.5)", {}, -3],
+    ["min(3, 1, 2) + max(4, 9) + sum(1, 2, 3)", {}, 16],
+    ["a * b + c", {"a": 2, "b": 3.5, "c": 1}, 8],
+    ["abs(-4) + ceil(1.2) + floor(1.8)", {}, 7]
+  ],
+  "fehler": ["1 +", "(1 + 2", "foo(1)", "1 $ 2", "a b"],
+  "budget": {
+    "parameter": {"tage": 7, "tn": [32, 30], "js": [38, 36], "leitung": [9, 10], "verpflegung_satz": 9.5, "beitrag_tn": 220, "beitrag_leitung": 80, "js_satz": 7.6, "praevention_satz": 0.5, "praevention_fix": 150},
+    "werte": {"reko_reise": [180, 164.4], "miete": [2400, 2400], "nebenkosten": [350, 412.35], "kurtaxe": [45.5, null], "kollektivbillett": [1280, 1199], "eintritte": [300, 255], "verbrauchsmaterial": [200, null], "apotheke": [80, 64.2], "porti": [40, 12], "rueckblick": [150, 0], "beitrag_abteilung": [500, 500], "spenden": [0, 250]},
+    "belege": {"kurtaxe": 49.0, "verbrauchsmaterial": 233.75, "verpflegung": 2980.4}
+  }
+}

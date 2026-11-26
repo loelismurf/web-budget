@@ -1,0 +1,28 @@
+{
+  "vorlage": "leer",
+  "titel": "Leeres Budget (Anlass / Event)",
+  "beschreibung": "Schlanke Vorlage für Anlässe: wenige Parameter, eine Ausgaben- und eine Einnahmengruppe, frei erweiterbar.",
+  "parameter": [
+    { "key": "tage", "label": "Anzahl Tage", "einheit": "Tage", "wert": null },
+    { "key": "tn", "label": "Anzahl Teilnehmende (TN)", "paar": true, "prov": null, "def": null },
+    { "key": "leitung", "label": "Leitung / Helfende", "paar": true, "prov": null, "def": null },
+    { "key": "beitrag_tn", "label": "Beitrag pro TN", "einheit": "CHF", "wert": null }
+  ],
+  "gruppen": [
+    {
+      "key": "ausgaben", "label": "Ausgaben", "typ": "ausgaben",
+      "positionen": [
+        { "key": "ausgabe_1", "label": "Material" },
+        { "key": "ausgabe_2", "label": "Verpflegung" },
+        { "key": "ausgabe_3", "label": "weiteres" }
+      ]
+    },
+    {
+      "key": "einnahmen", "label": "Einnahmen", "typ": "einnahmen",
+      "positionen": [
+        { "key": "teilnahmebeitraege", "label": "Teilnahmebeiträge", "formel": "beitrag_tn * tn", "formel_ist": true },
+        { "key": "einnahme_weiteres", "label": "weiteres" }
+      ]
+    }
+  ]
+}

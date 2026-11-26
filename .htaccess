@@ -1,0 +1,40 @@
+DirectoryIndex index.html
+Options -Indexes
+
+# Authorization-Header bei PHP-CGI/FastCGI (netcup) durchreichen (fuer install.php Basic Auth)
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteCond %{HTTP:Authorization} ^(.*)
+    RewriteRule .* - [E=HTTP_AUTHORIZATION:%1]
+    # interne Verzeichnisse sperren
+    RewriteRule ^(includes|vorlagen|tests|\.git)(/|$) - [F,L]
+</IfModule>
+
+<FilesMatch "^(\.env.*|schema\.sql|README\.md|CLAUDE\.md|\.gitignore|composer\..*)$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order deny,allow
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set Referrer-Policy "same-origin"
+    Header always set X-Frame-Options "SAMEORIGIN"
+    <FilesMatch "\.(js|css|html)$">
+        Header set Cache-Control "no-cache"
+    </FilesMatch>
+</IfModule>
+
+<IfModule mod_deflate.c>
+    AddOutputFilterByType DEFLATE text/html text/css application/javascript text/javascript application/json image/svg+xml
+</IfModule>
+
+# Belege-Uploads (Wert muss zu MAX_UPLOAD_MB passen; auf netcup ggf. im CCP unter PHP-Einstellungen setzen)
+<IfModule mod_php.c>
+    php_value upload_max_filesize 25M
+    php_value post_max_size 30M
+</IfModule>

@@ -1,0 +1,72 @@
+# Riko Budget
+
+Budgets und Abrechnungen für Lager und Anlässe der Pfadi Riko.
+
+- **Budget erstellen** nach der PBS-Vorlage (cudesch PBS.3055.05), inklusive Formeln wie 2 % der Miete, Verpflegung = Satz × Personen × Tage, 5 % Unvorhergesehenes, J+S- und Präventionsbeitrag. Positionen und Gruppen sind frei erweiterbar.
+- **Abrechnung** nach dem Lager: Das Budget wird eingefroren. Ihr erfasst die effektiven Beträge und ladet die Belege hoch (PDF oder Foto, auch direkt vom Handy).
+- **Nextcloud** (cloud.pfadiaargau.ch): Nach **jeder** gespeicherten Änderung legt das Tool Budget/Abrechnung als Excel **und/oder** PDF in den gewählten Ordner. Belege landen im Unterordner `Belege/` (`B001_2027-07-14_Migros.pdf`).
+- **Login über MiData** (db.scout.ch, OAuth) plus ein lokaler **Admin-Login**.
+- **Rechte kommen aus Nextcloud:** Wer im Budgetordner Schreibrecht hat, darf bearbeiten. Alle anderen sehen das Budget nur lesend.
+
+Technik: PHP 8.1+ ohne Composer, MySQL/MariaDB, Vanilla-JS ohne Build-Step. Läuft auf netcup Shared Hosting.
+
+---
+
+## Installation (netcup Webhosting)
+
+1. **Datenbank anlegen** im netcup CCP (MySQL/MariaDB). Name, Benutzer, Passwort und Host notieren.
+2. **MiData-OAuth-Applikation** anlegen: db.scout.ch → Abteilung → *Einstellungen* → *OAuth-Applikationen* → Neu
+   - Redirect-URI: `https://<deine-domain>/oauth/midata.php`
+   - Scopes: `with_roles` (enthält Name und E-Mail)
+   - Client-ID und Secret notieren
+3. **Dateien hochladen** per FTP in den Ordner der (Sub-)Domain. `tests/` und `README.md` sind optional.
+4. **`.env.example` nach `.env` kopieren** und ausfüllen: DB, `APP_URL`, `ADMIN_PASSWORD`, `MIDATA_CLIENT_ID/SECRET`, optional `MIDATA_ERLAUBTE_GRUPPEN`.
+5. **`https://<deine-domain>/install.php` aufrufen**. Anmeldung mit DB-Benutzer und DB-Passwort aus der `.env`. Das Skript
+   - erzeugt `APP_KEY` (verschlüsselt die Nextcloud-App-Passwörter, danach **nie mehr ändern**),
+   - legt die Tabellen an,
+   - legt den lokalen Admin an.
+6. **`install.php` löschen** und `ADMIN_PASSWORD` aus der `.env` entfernen.
+7. **HTTPS** aktivieren (Let's Encrypt im CCP). Unter *Admin → System* zeigt die App, ob alles passt.
+
+Updates: Dateien neu hochladen. Bei Schemaänderungen `install.php` erneut hochladen, ausführen und wieder löschen. Das ist mehrfach gefahrlos möglich.
+
+### PHP-Voraussetzungen
+PHP ≥ 8.1 mit `curl`, `openssl`, `pdo_mysql`, `mbstring`, `dom`, `fileinfo`, `zlib`. Das ist bei netcup Standard. Für grosse Belege `upload_max_filesize`/`post_max_size` passend zu `MAX_UPLOAD_MB` setzen (CCP → PHP-Einstellungen).
+
+---
+
+## So funktioniert die Nextcloud-Anbindung
+
+- Jede Person klickt einmal auf **«Nextcloud verbinden»**. Es öffnet sich cloud.pfadiaargau.ch. Dort wie gewohnt **mit MiData anmelden** und *Zugriff gewähren*. Nextcloud gibt dem Tool ein **App-Passwort** (Login Flow v2). Das Tool speichert es verschlüsselt. Widerrufen geht jederzeit in Nextcloud unter *Einstellungen → Sicherheit* oder im Tool.
+- Auf der Nextcloud braucht es dafür **keine Admin-Konfiguration**.
+- Das Tool arbeitet immer **mit den Nextcloud-Rechten der Person**. Ohne Schreibrecht ist das Budget read-only, und Nextcloud lehnt einen Export ohnehin ab.
+- Ein Budget merkt sich die **Nextcloud-ID (fileid)** seines Ordners. Liegt der Ordner bei jemandem an einem anderen Pfad (z.B. als geteilter Ordner `/Sola 2027` statt `/Lager/Sola 2027`), findet das Tool ihn automatisch. Notfalls kann die Person ihn manuell zuordnen.
+- Ältere Stände: Nextcloud versioniert jede Excel-/PDF-Datei (Datei → *Versionen*). Gelöschte Belege landen im Nextcloud-Papierkorb.
+
+## Rollen
+
+| | Ohne Nextcloud-Schreibrecht | Mit Schreibrecht | Admin |
+|---|---|---|---|
+| Budgets ansehen, PDF/Excel herunterladen | ✓ | ✓ | ✓ |
+| Belegdateien ansehen | mit Leserecht | ✓ | mit Leserecht |
+| Budget bearbeiten, Belege erfassen | – | ✓ | ✓ (Export nur mit NC-Recht) |
+| Abrechnung starten / abschliessen | – | ✓ | ✓ |
+| Status zurücksetzen, löschen, Vorlagen, Benutzer | – | – | ✓ |
+
+Admins sind der lokale Admin aus der `.env`, MiData-Personen aus `MIDATA_ADMIN_IDS` und Personen, die ein Admin unter *Admin → Benutzer* befördert.
+
+## Ablauf eines Budgets
+
+1. **Budget**: Neues Budget → Vorlage wählen → Nextcloud-Ordner wählen oder erstellen. Eckdaten (Tage, TN, Leitung …) und Beträge erfassen, dann speichern. Excel/PDF landen automatisch in Nextcloud.
+2. **Abrechnung** (nach dem Lager): Budgetwerte werden eingefroren. Die Abrechnungsspalte rechnet Formeln mit den *definitiven* Personenzahlen. Leere Felder zeigen automatisch die **Summe der zugeordneten Belege**. Offene Rückerstattungen pro Person werden ausgewiesen.
+3. **Abgeschlossen**: Nur noch Admins können ändern.
+
+## Entwicklung / Tests
+
+```powershell
+node tests/paritaet.mjs
+```
+```powershell
+php tests/paritaet.php
+```
+Beide Ausgaben müssen identisch sein. Die Formel-Engine existiert bewusst doppelt (`js/formel.js` + `js/budget.js` für die Live-Anzeige, `includes/formel.php` + `includes/budget_logik.php` für Export und Server).

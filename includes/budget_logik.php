@@ -1,0 +1,302 @@
+<?php
+/**
+ * Budgetberechnung (Server-Seite). Identisch zu js/budget.js:berechneBudget()
+ * - Aenderungen IMMER in beiden Dateien nachziehen.
+ *
+ * Spalten: 'budget' (verwendet provisorische Personenzahlen) und 'ist'
+ * (Abrechnung, verwendet definitive Personenzahlen).
+ *
+ * Wert einer Position:
+ *   budget: formel && !budget_manuell -> Formel, sonst budget
+ *   ist:    formel && formel_ist && !ist_manuell -> Formel
+ *           sonst ist (manuell erfasst), falls gesetzt
+ *           sonst Summe der zugeordneten Belege
+ */
+
+declare(strict_types=1);
+
+require_once __DIR__ . '/formel.php';
+
+function budget_zahl($v): float
+{
+    if ($v === null || $v === '') { return 0.0; }
+    return is_numeric($v) ? (float) $v : 0.0;
+}
+
+function budget_berechnen(array $inhalt, array $belegSummen = []): array
+{
+    $params = [];
+    foreach ($inhalt['parameter'] ?? [] as $p) { $params[$p['key']] = $p; }
+    $positionen = [];
+    $posGruppe = [];
+    $gruppen = [];
+    foreach ($inhalt['gruppen'] ?? [] as $g) {
+        $gruppen[$g['key']] = $g;
+        foreach ($g['positionen'] ?? [] as $pos) {
+            $positionen[$pos['key']] = $pos;
+            $posGruppe[$pos['key']] = $g['key'];
+        }
+    }
+
+    $memo = ['budget' => [], 'ist' => []];
+    $laufend = ['budget' => [], 'ist' => []];
+    $quellen = ['budget' => [], 'ist' => []];
+    $fehler = [];
+    // Ab Start der Abrechnung ist die Budgetspalte als feste Werte (budget_fix) eingefroren
+    $eingefroren = !empty($inhalt['eingefroren']);
+
+    $wert = null; // rekursive Closure
+    $wert = function (string $name, string $spalte) use (&$wert, &$memo, &$laufend, &$quellen, &$fehler, $params, $positionen, $gruppen, $belegSummen, $eingefroren): float {
+        if (array_key_exists($name, $memo[$spalte])) { return $memo[$spalte][$name]; }
+        if (isset($laufend[$spalte][$name])) {
+            throw new FormelFehler("Zirkelbezug bei '$name'");
+        }
+        $laufend[$spalte][$name] = true;
+        try {
+            $formelAuswerten = function (string $formel) use (&$wert, $spalte): float {
+                return formel_auswerten(formel_parsen($formel), static fn (string $n) => $wert($n, $spalte));
+            };
+
+            if (isset($params[$name])) {
+                $p = $params[$name];
+                if (!empty($p['formel'])) {
+                    $r = $formelAuswerten($p['formel']);
+                } elseif (!empty($p['paar'])) {
+                    $r = budget_zahl($spalte === 'budget' ? ($p['prov'] ?? null) : ($p['def'] ?? null));
+                } else {
+                    $r = budget_zahl($p['wert'] ?? null);
+                }
+            } elseif (isset($positionen[$name])) {
+                $pos = $positionen[$name];
+                $formel = trim((string) ($pos['formel'] ?? ''));
+                $r = 0.0;
+                if ($spalte === 'budget') {
+                    if ($eingefroren) {
+                        $quellen['budget'][$name] = 'eingefroren';
+                        $r = budget_zahl($pos['budget_fix'] ?? null);
+                    } elseif ($formel !== '' && empty($pos['budget_manuell'])) {
+                        $quellen['budget'][$name] = 'formel';
+                        try { $r = $formelAuswerten($formel); }
+                        catch (FormelFehler $e) { $fehler[$name] = $e->getMessage(); $r = 0.0; }
+                    } else {
+                        $quellen['budget'][$name] = 'manuell';
+                        $r = budget_zahl($pos['budget'] ?? null);
+                    }
+                } else {
+                    if ($formel !== '' && !empty($pos['formel_ist']) && empty($pos['ist_manuell'])) {
+                        $quellen['ist'][$name] = 'formel';
+                        try { $r = $formelAuswerten($formel); }
+                        catch (FormelFehler $e) { $fehler[$name] = $e->getMessage(); $r = 0.0; }
+                    } elseif (isset($pos['ist']) && $pos['ist'] !== null && $pos['ist'] !== '') {
+                        $quellen['ist'][$name] = 'manuell';
+                        $r = budget_zahl($pos['ist']);
+                    } else {
+                        $quellen['ist'][$name] = 'belege';
+                        $r = (float) ($belegSummen[$name] ?? 0.0);
+                    }
+                }
+                $r = formel_rund($r, 2);
+            } elseif (str_starts_with($name, 'gruppe_') && isset($gruppen[substr($name, 7)])) {
+                $r = 0.0;
+                foreach ($gruppen[substr($name, 7)]['positionen'] ?? [] as $pos) { $r += $wert($pos['key'], $spalte); }
+            } elseif ($name === 'lagerausgaben' || $name === 'ausgaben' || $name === 'einnahmen') {
+                $r = 0.0;
+                foreach ($gruppen as $g) {
+                    $typ = $g['typ'] ?? 'ausgaben';
+                    if ($name === 'einnahmen' && $typ !== 'einnahmen') { continue; }
+                    if ($name !== 'einnahmen' && $typ !== 'ausgaben') { continue; }
+                    if ($name === 'lagerausgaben' && !empty($g['zuschlag'])) { continue; }
+                    $r += $wert('gruppe_' . $g['key'], $spalte);
+                }
+            } else {
+                throw new FormelFehler("Unbekannter Name '$name'");
+            }
+        } finally {
+            unset($laufend[$spalte][$name]);
+        }
+        return $memo[$spalte][$name] = formel_rund($r, 2);
+    };
+
+    $sicher = function (string $name, string $spalte) use ($wert, &$fehler): float {
+        try { return $wert($name, $spalte); }
+        catch (FormelFehler $e) { $fehler[$name] = $e->getMessage(); return 0.0; }
+    };
+
+    $ergebnis = ['parameter' => [], 'positionen' => [], 'gruppen' => [], 'total' => [], 'fehler' => []];
+    foreach ($params as $k => $p) {
+        $ergebnis['parameter'][$k] = ['budget' => $sicher($k, 'budget'), 'ist' => $sicher($k, 'ist')];
+    }
+    foreach ($positionen as $k => $pos) {
+        $b = $sicher($k, 'budget');
+        $i = $sicher($k, 'ist');
+        $ergebnis['positionen'][$k] = [
+            'budget' => $b,
+            'ist' => $i,
+            'budget_quelle' => $quellen['budget'][$k] ?? 'manuell',
+            'ist_quelle' => $quellen['ist'][$k] ?? 'manuell',
+            'belege' => (float) ($belegSummen[$k] ?? 0.0),
+        ];
+    }
+    foreach ($gruppen as $k => $g) {
+        $ergebnis['gruppen'][$k] = ['budget' => $sicher('gruppe_' . $k, 'budget'), 'ist' => $sicher('gruppe_' . $k, 'ist')];
+    }
+    foreach (['budget', 'ist'] as $s) {
+        $aus = $sicher('ausgaben', $s);
+        $ein = $sicher('einnahmen', $s);
+        $ergebnis['total'][$s] = [
+            'lagerausgaben' => $sicher('lagerausgaben', $s),
+            'ausgaben' => $aus,
+            'einnahmen' => $ein,
+            'saldo' => formel_rund($ein - $aus, 2),
+        ];
+    }
+    $ergebnis['fehler'] = $fehler;
+    return $ergebnis;
+}
+
+/**
+ * Prueft und normalisiert einen vom Client gesendeten Budget-Inhalt.
+ * Wirft InvalidArgumentException mit verstaendlicher Meldung.
+ */
+function budget_inhalt_validieren(array $inhalt): array
+{
+    $keys = [];
+    $merke = function (string $key, string $wo) use (&$keys): void {
+        if (!preg_match('/^[a-z_][a-z0-9_]{0,60}$/', $key)) {
+            throw new InvalidArgumentException("Ungültiger Schlüssel '$key' ($wo) - erlaubt: a-z, 0-9, _");
+        }
+        if (in_array($key, ['lagerausgaben', 'ausgaben', 'einnahmen'], true) || str_starts_with($key, 'gruppe_')) {
+            throw new InvalidArgumentException("Schlüssel '$key' ist reserviert");
+        }
+        if (isset($keys[$key])) {
+            throw new InvalidArgumentException("Schlüssel '$key' ist doppelt vergeben");
+        }
+        $keys[$key] = true;
+    };
+    $num = static function ($v): ?float {
+        if ($v === null || $v === '') { return null; }
+        if (!is_numeric($v)) { throw new InvalidArgumentException('Ungültige Zahl: ' . (string) $v); }
+        return round((float) $v, 4);
+    };
+    $text = static fn ($v, int $max = 300): string => mb_substr(trim((string) ($v ?? '')), 0, $max);
+
+    $out = [
+        'vorlage' => $text($inhalt['vorlage'] ?? '', 80),
+        'parameter' => [],
+        'gruppen' => [],
+    ];
+    if (!empty($inhalt['eingefroren'])) { $out['eingefroren'] = true; }
+    foreach ($inhalt['parameter'] ?? [] as $p) {
+        $key = (string) ($p['key'] ?? '');
+        $merke($key, 'Parameter');
+        $np = ['key' => $key, 'label' => $text($p['label'] ?? $key)];
+        if (!empty($p['einheit'])) { $np['einheit'] = $text($p['einheit'], 20); }
+        if (!empty($p['formel'])) { $np['formel'] = $text($p['formel'], 500); }
+        if (!empty($p['paar'])) {
+            $np['paar'] = true;
+            $np['prov'] = $num($p['prov'] ?? null);
+            $np['def'] = $num($p['def'] ?? null);
+        } else {
+            $np['wert'] = $num($p['wert'] ?? null);
+        }
+        $out['parameter'][] = $np;
+    }
+    $gruppenKeys = [];
+    foreach ($inhalt['gruppen'] ?? [] as $g) {
+        $gk = (string) ($g['key'] ?? '');
+        if (!preg_match('/^[a-z_][a-z0-9_]{0,60}$/', $gk) || isset($gruppenKeys[$gk])) {
+            throw new InvalidArgumentException("Ungültiger oder doppelter Gruppenschlüssel '$gk'");
+        }
+        $gruppenKeys[$gk] = true;
+        $ng = [
+            'key' => $gk,
+            'label' => $text($g['label'] ?? $gk),
+            'typ' => ($g['typ'] ?? '') === 'einnahmen' ? 'einnahmen' : 'ausgaben',
+            'positionen' => [],
+        ];
+        if (!empty($g['zuschlag'])) { $ng['zuschlag'] = true; }
+        foreach ($g['positionen'] ?? [] as $pos) {
+            $pk = (string) ($pos['key'] ?? '');
+            $merke($pk, 'Position');
+            $np = ['key' => $pk, 'label' => $text($pos['label'] ?? $pk)];
+            if (!empty($pos['formel'])) {
+                $np['formel'] = $text($pos['formel'], 500);
+                if (!empty($pos['formel_ist'])) { $np['formel_ist'] = true; }
+                if (!empty($pos['budget_manuell'])) { $np['budget_manuell'] = true; }
+                if (!empty($pos['ist_manuell'])) { $np['ist_manuell'] = true; }
+            }
+            $np['budget'] = $num($pos['budget'] ?? null);
+            $np['ist'] = $num($pos['ist'] ?? null);
+            if (array_key_exists('budget_fix', $pos) && $pos['budget_fix'] !== null) { $np['budget_fix'] = $num($pos['budget_fix']); }
+            if (!empty($pos['notiz'])) { $np['notiz'] = $text($pos['notiz'], 1000); }
+            $ng['positionen'][] = $np;
+        }
+        $out['gruppen'][] = $ng;
+    }
+    // Syntax aller Formeln pruefen
+    foreach ($out['parameter'] as $p) {
+        if (!empty($p['formel'])) { budget__formel_syntax($p['formel'], $p['label']); }
+    }
+    foreach ($out['gruppen'] as $g) {
+        foreach ($g['positionen'] as $pos) {
+            if (!empty($pos['formel'])) { budget__formel_syntax($pos['formel'], $pos['label']); }
+        }
+    }
+    return $out;
+}
+
+/** Budgetspalte als feste Werte einfrieren (beim Start der Abrechnung). */
+function budget_einfrieren(array $inhalt, array $belegSummen = []): array
+{
+    unset($inhalt['eingefroren']);
+    $calc = budget_berechnen($inhalt, $belegSummen);
+    foreach ($inhalt['gruppen'] as &$g) {
+        foreach ($g['positionen'] as &$p) { $p['budget_fix'] = $calc['positionen'][$p['key']]['budget'] ?? 0.0; }
+    }
+    unset($g, $p);
+    $inhalt['eingefroren'] = true;
+    return $inhalt;
+}
+
+/**
+ * Nicht-Admins duerfen das eingefrorene Budget nicht veraendern:
+ * Flag und budget_fix-Werte aus der gespeicherten Version uebernehmen.
+ * Neue Positionen erhalten budget_fix = 0.
+ */
+function budget_einfrieren_erzwingen(array $alt, array $neu): array
+{
+    if (empty($alt['eingefroren'])) { return $neu; }
+    $fix = [];
+    foreach ($alt['gruppen'] as $g) { foreach ($g['positionen'] as $p) { $fix[$p['key']] = $p['budget_fix'] ?? 0.0; } }
+    foreach ($neu['gruppen'] as &$g) {
+        foreach ($g['positionen'] as &$p) { $p['budget_fix'] = $fix[$p['key']] ?? 0.0; }
+    }
+    unset($g, $p);
+    $neu['eingefroren'] = true;
+    return $neu;
+}
+
+function budget__formel_syntax(string $formel, string $wo): void
+{
+    try { formel_parsen($formel); }
+    catch (FormelFehler $e) { throw new InvalidArgumentException("Formel bei «{$wo}»: " . $e->getMessage()); }
+}
+
+/** Liste der verfuegbaren Vorlagen (Dateien + DB). */
+function budget_vorlage_laden(string $id): ?array
+{
+    if (preg_match('/^datei:([a-z0-9_]+)$/', $id, $m)) {
+        $pfad = APP_ROOT . '/vorlagen/' . $m[1] . '.json';
+        if (!is_file($pfad)) { return null; }
+        $json = json_decode((string) file_get_contents($pfad), true);
+        return is_array($json) ? $json : null;
+    }
+    if (preg_match('/^db:(\d+)$/', $id, $m)) {
+        $st = db()->prepare('SELECT inhalt FROM vorlagen WHERE id = ?');
+        $st->execute([(int) $m[1]]);
+        $row = $st->fetchColumn();
+        $json = $row ? json_decode((string) $row, true) : null;
+        return is_array($json) ? $json : null;
+    }
+    return null;
+}

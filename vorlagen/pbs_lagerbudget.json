@@ -1,0 +1,111 @@
+{
+  "vorlage": "pbs_lagerbudget",
+  "titel": "Lagerbudget PBS (cudesch PBS.3055.05)",
+  "beschreibung": "Standard-Lagerbudget der Pfadibewegung Schweiz mit Rekognoszierung, Unterkunft, Verpflegung, Reise, Programm, Material, Organisation, Auswertung und Einnahmen inkl. J+S- und Präventionsbeitrag.",
+  "parameter": [
+    { "key": "tage", "label": "Anzahl Lagertage", "einheit": "Tage", "wert": null },
+    { "key": "tn", "label": "Anzahl Teilnehmende (TN)", "paar": true, "prov": null, "def": null },
+    { "key": "js", "label": "J+S-angemeldete Personen", "paar": true, "prov": null, "def": null },
+    { "key": "leitung", "label": "Leitung, Küche, Hilfspersonen", "paar": true, "prov": null, "def": null },
+    { "key": "personen", "label": "Total Personen", "paar": true, "formel": "tn + leitung" },
+    { "key": "verpflegung_satz", "label": "Verpflegung: Franken pro Tag & Person", "einheit": "CHF", "wert": null },
+    { "key": "beitrag_tn", "label": "Lagerbeitrag pro TN", "einheit": "CHF", "wert": null },
+    { "key": "beitrag_leitung", "label": "Lagerbeitrag pro Leitungsperson", "einheit": "CHF", "wert": null },
+    { "key": "js_satz", "label": "J+S-Beitrag pro Tag & Person", "einheit": "CHF", "wert": null },
+    { "key": "praevention_satz", "label": "Präventionsbeitrag pro Tag & TN", "einheit": "CHF", "wert": null },
+    { "key": "praevention_fix", "label": "Fixer Präventionsbeitrag", "einheit": "CHF", "wert": null }
+  ],
+  "gruppen": [
+    {
+      "key": "rekognoszierung", "label": "Rekognoszierung", "typ": "ausgaben",
+      "positionen": [
+        { "key": "reko_reise", "label": "Reise, Verpflegung" },
+        { "key": "reko_weiteres", "label": "weiteres" }
+      ]
+    },
+    {
+      "key": "unterkunft", "label": "Unterkunft", "typ": "ausgaben",
+      "positionen": [
+        { "key": "miete", "label": "Miete Haus / Zeltplatz" },
+        { "key": "nebenkosten", "label": "Nebenkosten (Strom, Holz, Heizung usw.)" },
+        { "key": "kurtaxe", "label": "Kurtaxe" },
+        { "key": "unterkunft_weiteres", "label": "weiteres" },
+        { "key": "beschaedigungen", "label": "Beschädigungen (z. B. Geschirr), ca. 2% der Miete", "formel": "mround(miete * 0.02, 0.05)" }
+      ]
+    },
+    {
+      "key": "verpflegung", "label": "Verpflegungskosten", "typ": "ausgaben",
+      "positionen": [
+        { "key": "verpflegung", "label": "Verpflegungskosten (Satz × Personen × Tage) bzw. real", "formel": "verpflegung_satz * personen * tage" },
+        { "key": "verpflegung_weiteres", "label": "weiteres" }
+      ]
+    },
+    {
+      "key": "reise", "label": "Reise- und Transportkosten", "typ": "ausgaben",
+      "positionen": [
+        { "key": "kollektivbillett", "label": "Kollektivbillett" },
+        { "key": "sondertransporte", "label": "Sondertransporte" },
+        { "key": "materialtransport", "label": "Materialtransport, Chauffeur" },
+        { "key": "reise_weiteres", "label": "weiteres" }
+      ]
+    },
+    {
+      "key": "programm", "label": "Programmkosten", "typ": "ausgaben",
+      "positionen": [
+        { "key": "eintritte", "label": "Eintritte Schwimmbad, Museum usw." },
+        { "key": "benuetzung", "label": "Benützungsgebühren für Turnhallen usw." },
+        { "key": "ausfluege", "label": "Ausflüge" },
+        { "key": "preise", "label": "Preise für Wettbewerbe" },
+        { "key": "filme", "label": "Filme, Beamer" },
+        { "key": "programm_weiteres", "label": "weiteres" }
+      ]
+    },
+    {
+      "key": "material", "label": "Materialkosten", "typ": "ausgaben",
+      "positionen": [
+        { "key": "verbrauchsmaterial", "label": "Verbrauchsmaterial" },
+        { "key": "spielmaterial", "label": "Spiel- und Bastelmaterial" },
+        { "key": "apotheke", "label": "Apotheke" },
+        { "key": "reparaturen", "label": "Reparaturen und Ersatz" },
+        { "key": "material_weiteres", "label": "weiteres" }
+      ]
+    },
+    {
+      "key": "organisation", "label": "Organisationskosten", "typ": "ausgaben",
+      "positionen": [
+        { "key": "porti", "label": "Porti, Telefonspesen" },
+        { "key": "kopien", "label": "Fotokopien usw." },
+        { "key": "spesen", "label": "Spesen Leitungsteam / Küche" },
+        { "key": "geschenke", "label": "Geschenke, Trinkgelder" },
+        { "key": "organisation_weiteres", "label": "weiteres" }
+      ]
+    },
+    {
+      "key": "auswertung", "label": "Lagerauswertung", "typ": "ausgaben",
+      "positionen": [
+        { "key": "rueckblick", "label": "Lagerrückblick / Fotoabend" },
+        { "key": "abschlussweekend", "label": "Abschlussweekend des Leitungsteams" },
+        { "key": "auswertung_weiteres", "label": "weiteres" }
+      ]
+    },
+    {
+      "key": "unvorhergesehenes", "label": "Unvorhergesehenes", "typ": "ausgaben", "zuschlag": true,
+      "positionen": [
+        { "key": "unvorhergesehenes", "label": "Ca. 5% der Lagerausgaben", "formel": "mround(0.05 * lagerausgaben, 0.05)" }
+      ]
+    },
+    {
+      "key": "einnahmen", "label": "Einnahmen", "typ": "einnahmen",
+      "positionen": [
+        { "key": "lagerbeitraege", "label": "Lagerbeiträge (TN und Leitung)", "formel": "beitrag_tn * tn + beitrag_leitung * leitung", "formel_ist": true },
+        { "key": "js_beitrag", "label": "J+S-Beitrag", "formel": "js_satz * tage * js", "formel_ist": true },
+        { "key": "praevention", "label": "Präventionsbeitrag", "formel": "praevention_satz * tn * tage + praevention_fix", "formel_ist": true },
+        { "key": "beitrag_abteilung", "label": "Beitrag Abteilung" },
+        { "key": "gemeinde", "label": "Beiträge der Gemeinde, Schulen, Kirche usw." },
+        { "key": "finanzaktionen", "label": "Finanzaktionen" },
+        { "key": "spenden", "label": "Spenden" },
+        { "key": "einnahmen_weiteres", "label": "weiteres" }
+      ]
+    }
+  ]
+}
