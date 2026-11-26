@@ -28,6 +28,12 @@ Technik: PHP 8.1+ ohne Composer, MySQL/MariaDB, Vanilla-JS ohne Build-Step. Läu
 6. **`install.php` löschen** und `ADMIN_PASSWORD` aus der `.env` entfernen.
 7. **HTTPS** aktivieren (Let's Encrypt im CCP). Unter *Admin → System* zeigt die App, ob alles passt.
 
+### MiData-App lässt sich nicht anpassen (Redirect-URI auf der Hauptdomain)
+Ist in MiData nur eine Adresse auf der Hauptdomain hinterlegt (z.B. `https://pfadiriko.ch/oauth/midata.php`):
+1. `extras/midata-weiterleitung.php` **auf der Hauptdomain** genau unter dieser Adresse ablegen. Im Beispiel also im Ordner `oauth/` der Hauptdomain, umbenannt in `midata.php`. In der Datei `ZIEL` prüfen.
+2. In der `.env` des Budget-Tools: `MIDATA_REDIRECT_URI=https://pfadiriko.ch/oauth/midata.php`.
+3. Fehlt in der App der Scope `with_roles`: `MIDATA_SCOPE="openid email name"`, `MIDATA_PROFIL_SCOPE=name`, `MIDATA_ERLAUBTE_GRUPPEN` leer lassen und stattdessen `MIDATA_FREISCHALTUNG=1` setzen. Dann schalten Admins neue Personen unter *Admin → Benutzer* frei.
+
 Updates: Dateien neu hochladen. Bei Schemaänderungen `install.php` erneut hochladen, ausführen und wieder löschen. Das ist mehrfach gefahrlos möglich.
 
 ### PHP-Voraussetzungen

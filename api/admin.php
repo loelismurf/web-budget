@@ -21,7 +21,7 @@ $u = api_admin();
 if ($aktion === 'users') {
     $rows = db_alle('SELECT u.id, u.midata_id, u.username, u.display_name, u.email, u.role, u.aktiv, u.created_at, u.last_login, u.midata_rollen,
                             n.nc_user_id
-                     FROM users u LEFT JOIN nc_verbindungen n ON n.user_id = u.id ORDER BY u.last_login IS NULL, u.last_login DESC');
+                     FROM users u LEFT JOIN nc_verbindungen n ON n.user_id = u.id ORDER BY (u.aktiv = 0 AND u.last_login IS NULL) DESC, u.last_login IS NULL, u.last_login DESC');
     foreach ($rows as &$r) {
         $r['midata_rollen'] = json_decode((string) $r['midata_rollen'], true) ?: [];
         $r['aktiv'] = (bool) $r['aktiv'];

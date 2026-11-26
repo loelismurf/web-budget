@@ -1272,9 +1272,11 @@ async function zeigeAdmin(tab) {
   const ziel = $('#tab');
   if (tab === 'users') {
     const { users } = await api('api/admin.php?aktion=users');
-    ziel.innerHTML = `<div class="zeile-flex" style="margin-bottom:12px"><span class="unter">MiData-Benutzer werden beim ersten Login automatisch angelegt.</span><span class="spacer"></span><button class="btn" id="u-neu">＋ Lokalen Admin anlegen</button></div>
+    const wartend = users.filter((u) => !u.aktiv && !u.last_login).length;
+    ziel.innerHTML = `${wartend ? `<div class="hinweis warn" style="margin-bottom:12px">${wartend} Person(en) warten auf Freischaltung – Häkchen bei «Aktiv» setzen.</div>` : ''}
+      <div class="zeile-flex" style="margin-bottom:12px"><span class="unter">MiData-Benutzer werden beim ersten Login automatisch angelegt.</span><span class="spacer"></span><button class="btn" id="u-neu">＋ Lokalen Admin anlegen</button></div>
       <div class="karte tabelle-scroll"><table class="admin-tabelle"><thead><tr><th>Name</th><th>Login</th><th>MiData-Rollen</th><th>Nextcloud</th><th>Letzter Login</th><th>Rolle</th><th>Aktiv</th></tr></thead><tbody>
-      ${users.map((u) => `<tr><td><b>${esc(u.display_name || u.username)}</b><div class="unter">${esc(u.email || '')}</div></td>
+      ${users.map((u) => `<tr><td><b>${esc(u.display_name || u.username)}</b>${!u.aktiv && !u.last_login ? ' <span class="pill abrechnung">wartet auf Freischaltung</span>' : ''}<div class="unter">${esc(u.email || '')}</div></td>
         <td>${u.midata_id ? 'MiData #' + u.midata_id : 'lokal: ' + esc(u.username)}</td>
         <td class="unter" style="max-width:260px">${u.midata_rollen.map((r) => esc(`${r.role || ''} (${r.group_name || r.group_id})`)).join('<br>')}</td>
         <td>${u.nc_user_id ? '✓ ' + esc(u.nc_user_id) : '–'}</td><td>${esc(zeit(u.last_login))}</td>
