@@ -14,6 +14,8 @@ function budget_laden(int $id): array
     $b = db_eins('SELECT * FROM budgets WHERE id = ? AND geloescht = 0', [$id]);
     if (!$b) { fehler('Budget nicht gefunden', 404); }
     $b['inhalt'] = json_decode((string) $b['inhalt'], true) ?: ['parameter' => [], 'gruppen' => []];
+    // Personenkategorien ergaenzen bzw. aeltere Budgets ins neue Format bringen
+    $b['inhalt'] = personen_normalisieren($b['inhalt']);
     return $b;
 }
 

@@ -173,6 +173,10 @@ textarea.eingabe { min-height: 70px; resize: vertical; }
 }
 .num::placeholder { color: #9aa5a0; }
 .num.ungueltig { border-color: var(--rot); background: var(--rot-hell); }
+.num.zu-gross { border-color: var(--rot); background: var(--rot-hell); }
+.personen-karte .js-fehler { margin: 0 12px 8px; }
+.personen-karte .js-fehler[hidden] { display: none; }
+.personen-karte .calc.unter { font-size: 12px; }
 .label-ein { width: 100%; border: 1px solid transparent; border-radius: 7px; padding: 6px 8px; background: transparent; }
 .label-ein:hover { border-color: var(--rand); background: #fff; }
 .t-zeile.gruppe .label-ein { font-weight: 650; color: var(--gruen); }

@@ -3,10 +3,13 @@
   "titel": "Leeres Budget (Anlass / Event)",
   "beschreibung": "Schlanke Vorlage für Anlässe: wenige Parameter, eine Ausgaben- und eine Einnahmengruppe, frei erweiterbar.",
   "parameter": [
-    { "key": "tage", "label": "Anzahl Tage", "einheit": "Tage", "wert": null },
-    { "key": "tn", "label": "Anzahl Teilnehmende (TN)", "paar": true, "prov": null, "def": null },
-    { "key": "leitung", "label": "Leitung / Helfende", "paar": true, "prov": null, "def": null },
-    { "key": "beitrag_tn", "label": "Beitrag pro TN", "einheit": "CHF", "wert": null }
+    { "key": "tn", "label": "Teilnehmende (TN)", "paar": true, "prov": null, "def": null, "rolle": "person" },
+    { "key": "leitung", "label": "Leitung / Helfende", "paar": true, "prov": null, "def": null, "rolle": "person", "kein_beitrag": true },
+    { "key": "personen", "label": "Total Personen", "paar": true, "formel": "tn + leitung", "rolle": "total" },
+    { "key": "js", "label": "J+S-angemeldete Personen", "paar": true, "prov": null, "def": null, "rolle": "js" },
+    { "key": "beitrag_tn", "label": "Lagerbeitrag Teilnehmende (TN)", "einheit": "CHF", "wert": null, "rolle": "beitrag", "fuer": "tn" },
+    { "key": "beitraege", "label": "Total Lagerbeiträge", "einheit": "CHF", "paar": true, "formel": "beitrag_tn * tn", "rolle": "beitraege" },
+    { "key": "tage", "label": "Anzahl Tage", "einheit": "Tage", "wert": null }
   ],
   "gruppen": [
     {
@@ -20,7 +23,7 @@
     {
       "key": "einnahmen", "label": "Einnahmen", "typ": "einnahmen",
       "positionen": [
-        { "key": "teilnahmebeitraege", "label": "Teilnahmebeiträge", "formel": "beitrag_tn * tn", "formel_ist": true },
+        { "key": "teilnahmebeitraege", "label": "Teilnahmebeiträge", "formel": "beitraege", "formel_ist": true },
         { "key": "einnahme_weiteres", "label": "weiteres" }
       ]
     }

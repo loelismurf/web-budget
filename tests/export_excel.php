@@ -25,6 +25,9 @@ foreach ($pbs['parameter'] as &$p) {
     if (is_array($w)) { $p['prov'] = $w[0]; $p['def'] = $w[1]; } else { $p['wert'] = $w; }
 }
 unset($p);
+// weitere Personenkategorien (eine ohne Lagerbeitrag)
+array_push($pbs['parameter'], ...$t['budget']['zusatz_personen']);
+$pbs = personen_normalisieren($pbs);
 foreach ($pbs['gruppen'] as &$g) {
     foreach ($g['positionen'] as &$pos) {
         if (isset($t['budget']['werte'][$pos['key']])) { [$pos['budget'], $pos['ist']] = $t['budget']['werte'][$pos['key']]; }

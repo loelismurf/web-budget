@@ -1,4 +1,4 @@
-import { berechneBudget, chf, zahlText, zahlLesen, schluessel } from './budget.js';
+import { berechneBudget, personenNormalisieren, personenPruefen, chf, zahlText, zahlLesen, schluessel } from './budget.js';
 import { parsen, auswerten } from './formel.js';
 
 // ======================================================================= Zustand
@@ -434,7 +434,7 @@ function uebernehmen(d, entwurfBehalten = false) {
   S.belegSummen = d.beleg_summen || {};
   S.verlauf = d.verlauf || [];
   if (!entwurfBehalten || !S.dirty) {
-    S.entwurf = klon(d.budget.inhalt);
+    S.entwurf = personenNormalisieren(klon(d.budget.inhalt));
     S.meta = { name: d.budget.name, beschreibung: d.budget.beschreibung || '', datum_von: d.budget.datum_von || '', datum_bis: d.budget.datum_bis || '', export_format: d.budget.export_format };
     S.dirty = false;
   } else {
@@ -600,6 +600,8 @@ function speicherleiste() {
 async function speichern() {
   if (S.speichert) return;
   if ($$('.num.ungueltig', app).length) { toast('Bitte ungültige Zahlen korrigieren', 'fehler'); $('.num.ungueltig', app).focus(); return; }
+  const jsFehler = Object.values(personenPruefen(S.entwurf));
+  if (jsFehler.length) { toast(jsFehler.join('. ') + '.', 'fehler', 7000); $('.num.zu-gross', app)?.focus(); return; }
   const btn = $('#sl-ok');
   S.speichert = true;
   spinnerBtn(btn, true);
@@ -656,6 +658,38 @@ function renderTabelle() {
     return `<div class="t-zeile"><div class="lbl"><span class="txt">${esc(p.label)}</span>${einheit}</div>${zelle('wert', p.wert, eingefroren && false)}<div></div><div></div></div>`;
   };
 
+  // --- Personen (Kategorien, Total, J+S, Lagerbeitraege)
+  const rolle = (r) => S.entwurf.parameter.filter((p) => p.rolle === r);
+  const beitragVon = (key) => S.entwurf.parameter.find((p) => p.rolle === 'beitrag' && p.fuer === key);
+  const zahlZelle = (p, feld, gesperrt, einheitChf = false) => (ed && !gesperrt
+    ? `<input class="num" inputmode="decimal" data-param="${p.key}" data-feld="${feld}" value="${nf(p[feld])}" placeholder="${einheitChf ? '0.00' : '0'}">`
+    : `<div class="calc">${esc(einheitChf && p[feld] !== null && p[feld] !== undefined ? chf(p[feld]) : zahlText(p[feld]) || '–')}</div>`);
+  const personZeile = (p) => {
+    const b = beitragVon(p.key);
+    const beitrag = p.kein_beitrag || !b
+      ? '<div class="calc unter" title="Zahlt keinen Lagerbeitrag">kein Beitrag</div>'
+      : zahlZelle(b, 'wert', false, true);
+    return `<div class="t-zeile">
+      <div class="lbl">${ed ? `<input class="label-ein" data-person-label="${p.key}" value="${esc(p.label)}">` : `<span class="txt">${esc(p.label)}</span>`}</div>
+      ${zahlZelle(p, 'prov', eingefroren)}${zahlZelle(p, 'def', false)}${beitrag}
+      <div>${ed ? `<button class="mini" data-person-menu="${p.key}" title="Kategorie bearbeiten">⋯</button>` : ''}</div></div>`;
+  };
+  const summenZeile = (p, label, chfFormat) => `<div class="t-zeile zwischentotal"><div class="lbl">${label}</div>
+    <div class="calc" data-calc="par:${p.key}:budget${chfFormat ? ':chf' : ''}"></div><div class="calc" data-calc="par:${p.key}:ist${chfFormat ? ':chf' : ''}"></div><div></div><div></div></div>`;
+  const jsP = rolle('js')[0];
+  const totalP = rolle('total')[0];
+  const beitraegeP = rolle('beitraege')[0];
+  const personenKarte = `<div class="karte tabelle mit-ist personen-karte" style="margin-bottom:16px">
+      <div class="t-zeile kopfzeile"><div class="lbl">Personen</div><div class="r">provisorisch</div><div class="r">definitiv</div><div class="r" title="Lagerbeitrag pro Person">Beitrag CHF</div><div></div></div>
+      ${rolle('person').map(personZeile).join('')}
+      ${ed ? '<div class="neu-zeile"><button class="btn link klein" data-neue-person>＋ Personenkategorie</button></div>' : ''}
+      ${totalP ? summenZeile(totalP, esc(totalP.label)) : ''}
+      ${jsP ? `<div class="t-zeile"><div class="lbl"><span class="txt">${esc(jsP.label)}</span><span class="einheit">nicht im Total</span></div>
+        ${zahlZelle(jsP, 'prov', eingefroren)}${zahlZelle(jsP, 'def', false)}<div></div><div></div></div>
+        <div class="hinweis fehler js-fehler" data-js-fehler hidden></div>` : ''}
+      ${beitraegeP ? summenZeile(beitraegeP, `${esc(beitraegeP.label)} <span class="einheit">CHF</span>`, true) : ''}
+    </div>`;
+
   // --- Positionen
   const zelleBudget = (p) => {
     if (eingefroren) return `<div class="calc" data-calc="pb:${p.key}" title="Eingefroren beim Start der Abrechnung"></div>`;
@@ -710,7 +744,9 @@ function renderTabelle() {
   const einnahmen = S.entwurf.gruppen.filter((g) => g.typ === 'einnahmen').map(gruppeBlock).join('');
 
   const tp = (k) => calc.parameter[k];
-  const personenTage = tp('personen') && tp('tage') ? (ist ? tp('personen').ist * tp('tage').ist : tp('personen').budget * tp('tage').budget) : 0;
+  const pt = totalP && tp(totalP.key);
+  const personenTage = pt && tp('tage') ? (ist ? pt.ist * tp('tage').ist : pt.budget * tp('tage').budget) : 0;
+  const eckdaten = S.entwurf.parameter.filter((p) => !p.rolle);
 
   tab.innerHTML = `
     <div class="kpi-reihe">
@@ -719,10 +755,11 @@ function renderTabelle() {
       <div class="karte kpi-kachel" data-kpi-saldo><div class="t" data-calc="kpi:saldo_t"></div><div class="w" data-calc="kpi:saldo"></div><div class="n" data-calc="kpi:saldo_n"></div></div>
       <div class="karte kpi-kachel"><div class="t">Kosten pro Person & Tag</div><div class="w" data-calc="kpi:ppt"></div><div class="n">${personenTage ? esc(zahlText(personenTage)) + ' Personentage' : 'Personen/Tage erfassen'}</div></div>
     </div>
-    <div class="karte tabelle mit-ist" style="margin-bottom:16px">
-      <div class="t-zeile kopfzeile"><div class="lbl">Eckdaten</div><div class="r">${S.entwurf.parameter.some((p) => p.paar) ? 'provisorisch' : 'Wert'}</div><div class="r">definitiv</div><div></div><div></div></div>
-      ${S.entwurf.parameter.map(paramZeile).join('')}
-    </div>
+    ${personenKarte}
+    ${eckdaten.length ? `<div class="karte tabelle mit-ist" style="margin-bottom:16px">
+      <div class="t-zeile kopfzeile"><div class="lbl">Eckdaten</div><div class="r">${eckdaten.some((p) => p.paar) ? 'provisorisch' : 'Wert'}</div><div class="r">${eckdaten.some((p) => p.paar || p.formel) ? 'definitiv' : ''}</div><div></div><div></div></div>
+      ${eckdaten.map(paramZeile).join('')}
+    </div>` : ''}
     <div class="karte tabelle ${ist ? 'mit-ist' : ''}">${kopfzeile}${ausgaben}
       ${ed ? '<div class="neu-zeile"><button class="btn link klein" data-neue-gruppe="ausgaben">＋ Ausgabengruppe</button></div>' : ''}
       ${totalZeile('Total Ausgaben', 'ausgaben')}</div>
@@ -749,7 +786,7 @@ function werteAktualisieren() {
   const setz = (el, text, klasse) => { el.textContent = text; if (klasse !== undefined) el.classList.toggle('null', klasse); };
   const diffText = (d) => (Math.abs(d) < 0.005 ? '–' : (d > 0 ? '+' : '') + chf(d));
   $$('[data-calc]', app).forEach((el) => {
-    const [art, k, x] = el.dataset.calc.split(':');
+    const [art, k, x, fmt] = el.dataset.calc.split(':');
     const pos = calc.positionen[k];
     const gr = calc.gruppen[k];
     switch (art) {
@@ -762,7 +799,7 @@ function werteAktualisieren() {
       case 'tb': setz(el, chf(t.budget[k])); break;
       case 'ti': setz(el, chf(t.ist[k])); break;
       case 'td': setz(el, diffText(t.ist[k] - t.budget[k]), Math.abs(t.ist[k] - t.budget[k]) < 0.005); break;
-      case 'par': setz(el, zahlText(calc.parameter[k]?.[x] ?? 0)); break;
+      case 'par': { const v = calc.parameter[k]?.[x] ?? 0; setz(el, fmt === 'chf' ? chf(v) : zahlText(v)); break; }
       case 'saldo_label': setz(el, t[sp].saldo < 0 ? 'Defizit' : 'Überschuss / Defizit'); break;
       case 'kpi': {
         if (k === 'ausgaben' || k === 'einnahmen') setz(el, 'CHF ' + chf(t[sp][k]));
@@ -771,7 +808,7 @@ function werteAktualisieren() {
         else if (k === 'saldo_t') setz(el, t[sp].saldo < 0 ? 'Defizit' : 'Überschuss');
         else if (k === 'saldo_n') setz(el, ist ? 'Budget: ' + chf(t.budget.saldo) : 'Budget ausgeglichen? ' + (Math.abs(t.budget.saldo) < 1 ? 'ja ✓' : 'nein'));
         else if (k === 'ppt') {
-          const p = calc.parameter.personen;
+          const p = calc.parameter[S.entwurf.parameter.find((x) => x.rolle === 'total')?.key];
           const d = calc.parameter.tage;
           const n = p && d ? p[sp] * d[sp] : 0;
           setz(el, n ? 'CHF ' + chf(t[sp].ausgaben / n) : '–');
@@ -781,6 +818,12 @@ function werteAktualisieren() {
       default: break;
     }
   });
+  // J+S-angemeldete Personen duerfen nicht mehr sein als Total Personen
+  const jsFehler = personenPruefen(S.entwurf);
+  const jsKey = S.entwurf.parameter.find((p) => p.rolle === 'js')?.key;
+  ['prov', 'def'].forEach((f) => $(`input[data-param="${jsKey}"][data-feld="${f}"]`, app)?.classList.toggle('zu-gross', !!jsFehler[f]));
+  const jsMeldung = $('[data-js-fehler]', app);
+  if (jsMeldung) { jsMeldung.textContent = Object.values(jsFehler).map((t) => '⚠ ' + t + '.').join(' '); jsMeldung.hidden = !Object.keys(jsFehler).length; }
   const saldoZeile = $('[data-total-zeile="saldo"]', app);
   if (saldoZeile) { saldoZeile.classList.toggle('neg', t[sp].saldo < 0); saldoZeile.classList.toggle('pos', t[sp].saldo >= 0); }
   const kachel = $('[data-kpi-saldo]', app);
@@ -820,6 +863,9 @@ function tabelleEvents(tab) {
       setDirty();
     } else if (el.dataset.gruppeLabel) {
       S.entwurf.gruppen.find((g) => g.key === el.dataset.gruppeLabel).label = el.value;
+      setDirty();
+    } else if (el.dataset.personLabel) {
+      S.entwurf.parameter.find((p) => p.key === el.dataset.personLabel).label = el.value;
       setDirty();
     }
   });
@@ -873,7 +919,9 @@ function tabelleEvents(tab) {
       setDirty();
       renderTabelle();
       $(`[data-gruppe-label="${key}"]`, tab)?.select();
-    } else if (t.dataset.posMenu) positionMenu(t.dataset.posMenu);
+    } else if ('neuePerson' in t.dataset) personMenu(null);
+    else if (t.dataset.personMenu) personMenu(t.dataset.personMenu);
+    else if (t.dataset.posMenu) positionMenu(t.dataset.posMenu);
     else if (t.dataset.gruppeMenu) gruppeMenu(t.dataset.gruppeMenu);
   });
 }
@@ -884,6 +932,85 @@ function formelHilfe() {
     Rechnen mit <code>+ - * / ( )</code> und Funktionen <code>mround(x, 0.05)</code> (auf 5 Rappen), <code>round(x, 2)</code>, <code>min</code>, <code>max</code>, <code>sum</code>.<br>
     Verwendbar sind die Schlüssel anderer Positionen, Gruppensummen als <code>gruppe_&lt;schlüssel&gt;</code> sowie <code>lagerausgaben</code>.<br>
     Personenzahlen nehmen im Budget den provisorischen, in der Abrechnung den definitiven Wert.<br><br><b>Eckdaten:</b><br>${vars}</div></details>`;
+}
+
+/** Positionen und eigene Eckdaten, deren Formel einen der Schluessel verwendet. */
+function formelNutzer(keys) {
+  const re = new RegExp(`\\b(${keys.join('|')})\\b`);
+  return [
+    ...S.entwurf.parameter.filter((p) => !p.rolle && p.formel && re.test(p.formel)),
+    ...S.entwurf.gruppen.flatMap((g) => g.positionen).filter((p) => p.formel && re.test(p.formel)),
+  ].map((p) => p.label);
+}
+
+/** Personenkategorie bearbeiten (key) oder neu anlegen (null). TN laesst sich nicht loeschen. */
+function personMenu(key) {
+  const neu = key === null;
+  const personen = S.entwurf.parameter.filter((p) => p.rolle === 'person');
+  const p = neu ? { label: '', kein_beitrag: false } : personen.find((x) => x.key === key);
+  const i = neu ? -1 : personen.indexOf(p);
+  const beitragKey = neu ? null : S.entwurf.parameter.find((x) => x.rolle === 'beitrag' && x.fuer === key)?.key;
+  const m = modal({
+    titel: neu ? 'Neue Personenkategorie' : 'Personenkategorie bearbeiten',
+    inhalt: `
+      <div class="feld"><label>Bezeichnung</label><input class="eingabe" id="pk-label" value="${esc(p.label)}" placeholder="z.B. Küche, Hilfspersonen, Gäste"></div>
+      <label class="zeile-flex" style="margin-bottom:14px"><input type="checkbox" id="pk-kein" ${p.kein_beitrag ? 'checked' : ''}> Zahlt keinen Lagerbeitrag</label>
+      <p class="unter">Die Anzahl zählt zum Total Personen. ${neu ? '' : `Schlüssel für Formeln: <code>${esc(key)}</code>${beitragKey ? `, Lagerbeitrag: <code>${esc(beitragKey)}</code>` : ''}`}</p>
+      ${neu ? '' : `<div class="abstand"></div>
+      <div class="zeile-flex"><button class="btn klein" id="pk-hoch" ${i === 0 ? 'disabled' : ''}>↑ nach oben</button><button class="btn klein" id="pk-runter" ${i === personen.length - 1 ? 'disabled' : ''}>↓ nach unten</button>
+        <span class="spacer"></span>${key === 'tn' ? '<span class="unter">TN bleiben immer bestehen</span>' : '<button class="btn klein gefahr" id="pk-weg">Kategorie löschen</button>'}</div>`}`,
+    knoepfe: [
+      { text: 'Abbrechen', wert: null },
+      {
+        text: neu ? 'Hinzufügen' : 'Übernehmen', klasse: 'primaer', aktion: (el) => {
+          const label = $('#pk-label', el).value.trim();
+          if (!label) { toast('Bitte eine Bezeichnung angeben', 'fehler'); return false; }
+          const kein = $('#pk-kein', el).checked;
+          if (!neu && kein && !p.kein_beitrag && beitragKey) {
+            const nutzer = formelNutzer([beitragKey]);
+            if (nutzer.length && !confirm(`Der Lagerbeitrag wird in Formeln verwendet (${nutzer.join(', ')}). Trotzdem entfernen?`)) return false;
+          }
+          if (neu) {
+            const n = { key: schluessel(label, alleKeys()), label, paar: true, prov: null, def: null, rolle: 'person' };
+            if (kein) n.kein_beitrag = true;
+            const letzte = S.entwurf.parameter.indexOf(personen[personen.length - 1]);
+            S.entwurf.parameter.splice(letzte + 1, 0, n);
+          } else {
+            p.label = label;
+            if (kein) p.kein_beitrag = true; else delete p.kein_beitrag;
+          }
+          personenNormalisieren(S.entwurf);
+          setDirty();
+          renderTabelle();
+          return true;
+        },
+      },
+    ],
+  });
+  if (neu) { $('#pk-label', m.el).focus(); return; }
+  const verschieben = (d) => {
+    const a = S.entwurf.parameter.indexOf(p);
+    const b = S.entwurf.parameter.indexOf(personen[i + d]);
+    [S.entwurf.parameter[a], S.entwurf.parameter[b]] = [S.entwurf.parameter[b], S.entwurf.parameter[a]];
+    personenNormalisieren(S.entwurf);
+    setDirty();
+    m.schliessen();
+    renderTabelle();
+  };
+  $('#pk-hoch', m.el).onclick = () => verschieben(-1);
+  $('#pk-runter', m.el).onclick = () => verschieben(1);
+  const weg = $('#pk-weg', m.el);
+  if (weg) {
+    weg.onclick = () => {
+      const nutzer = formelNutzer([key, ...(beitragKey ? [beitragKey] : [])]);
+      if (nutzer.length && !confirm(`Die Kategorie wird in Formeln verwendet (${nutzer.join(', ')}). Trotzdem löschen?`)) return;
+      S.entwurf.parameter.splice(S.entwurf.parameter.indexOf(p), 1);
+      personenNormalisieren(S.entwurf);
+      setDirty();
+      m.schliessen();
+      renderTabelle();
+    };
+  }
 }
 
 function positionMenu(key) {
