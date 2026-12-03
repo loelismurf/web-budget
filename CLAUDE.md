@@ -20,7 +20,7 @@ Budgets nach Excel-Vorlage PBS-Lagerbudget (cudesch) erstellen. Nach dem Lager A
 - `gruppen[]`: `{key, label, typ: ausgaben|einnahmen, zuschlag?, positionen[]}`. `zuschlag` heisst: nicht in `lagerausgaben` enthalten.
 - `position`: `{key, label, budget, ist, formel?, formel_ist?, budget_manuell?, ist_manuell?, notiz?, budget_fix?}`.
   - Ist-Wert: erst Formel (wenn `formel_ist`), dann manueller Wert `ist`, sonst die **Summe der zugeordneten Belege**.
-- `eingefroren: true` wird beim Start der Abrechnung gesetzt, die Budgetspalte nimmt dann `budget_fix` (`budget_einfrieren()`). Nicht-Admins können das per `budget_einfrieren_erzwingen()` nicht umgehen.
+- `eingefroren: true` wird beim Start der Abrechnung gesetzt, die Budgetspalte nimmt dann `budget_fix` (`budget_einfrieren()`). Beim Speichern übernimmt `budget_einfrieren_erzwingen()` Flag und `budget_fix` immer vom Server. Während der Abrechnung kann jede Person mit Bearbeitungsrecht das Budget über `aktion=budget_sperre` öffnen (Flag weg, Budget rechnet live) und wieder einfrieren (neue `budget_fix`). Ist-Werte, `def` und Belege bleiben dabei unverändert. Beim Abschliessen wird ein offenes Budget automatisch eingefroren.
 - Formelvariablen: Parameter-Keys, Positions-Keys, `gruppe_<key>`, `lagerausgaben`, `ausgaben`, `einnahmen`. Funktionen: `mround round min max sum abs ceil floor`.
 
 ## Regeln

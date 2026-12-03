@@ -481,6 +481,11 @@ function renderBudget() {
   ];
   const ncLink = nc.pfad ? `${S.me.konfig.nc_url}/apps/files/?dir=${encodeURIComponent(nc.pfad)}` : null;
   const naechster = { budget: ['abrechnung', '▶ Abrechnung starten'], abrechnung: ['abgeschlossen', '✔ Abrechnung abschliessen'] }[b.status];
+  const budgetOffen = b.status === 'abrechnung' && !b.inhalt.eingefroren;
+  // Einfrieren eines geoeffneten Budgets geht ueber den Hinweisbalken
+  const sperreKnopf = b.status === 'abrechnung' && r.bearbeiten && !budgetOffen
+    ? '<button class="btn" data-a="sperre" data-offen="1" title="Budgetspalte wieder bearbeiten – die Abrechnung bleibt erhalten">🔓 Budget bearbeiten</button>'
+    : '';
 
   let banner = '';
   if (!r.bearbeiten) {
@@ -493,6 +498,9 @@ function renderBudget() {
     banner = `<div class="hinweis warn" style="margin-bottom:14px"><div>🔒 <b>Nur lesen.</b> ${esc(r.grund || '')}.${zusatz}</div><div class="aktionen">${aktionen}</div></div>`;
   } else if (r.admin && !(nc.status === 'ok' && nc.schreiben)) {
     banner = `<div class="hinweis info" style="margin-bottom:14px"><div>Du bearbeitest als <b>Admin</b> ohne Schreibrecht auf den Nextcloud-Ordner – Änderungen werden gespeichert, aber nicht nach Nextcloud exportiert.</div><div class="aktionen">${nc.status === 'keine_verbindung' ? '<button class="btn klein" data-a="nc">Nextcloud verbinden</button>' : ''}${nc.status === 'kein_ordner' ? '<button class="btn klein" data-a="ordner">Ordner wählen</button>' : ''}</div></div>`;
+  }
+  if (budgetOffen) {
+    banner += `<div class="hinweis info" style="margin-bottom:14px"><div>🔓 <b>Budget offen.</b> Die Budgetspalte ist wieder bearbeitbar, Formeln rechnen mit den provisorischen Zahlen. Abrechnungswerte und Belege bleiben unverändert.</div><div class="aktionen">${r.bearbeiten ? '<button class="btn klein primaer" data-a="sperre" data-offen="0">🔒 Budget wieder einfrieren</button>' : ''}</div></div>`;
   }
   if (b.export_status === 'fehler' && r.bearbeiten && nc.status === 'ok' && nc.schreiben) {
     banner += `<div class="hinweis fehler" style="margin-bottom:14px"><div>${esc(b.export_meldung)}</div><div class="aktionen"><button class="btn klein" data-a="export">Erneut exportieren</button></div></div>`;
@@ -510,6 +518,7 @@ function renderBudget() {
       <div class="aktionen">
         <a class="btn" href="api/budgets.php?aktion=download&id=${b.id}&format=pdf" title="PDF herunterladen">⬇ PDF</a>
         <a class="btn" href="api/budgets.php?aktion=download&id=${b.id}&format=xlsx" title="Excel herunterladen">⬇ Excel</a>
+        ${sperreKnopf}
         ${naechster && r.bearbeiten ? `<button class="btn primaer" data-a="status" data-s="${naechster[0]}">${naechster[1]}</button>` : ''}
       </div>
     </div>
@@ -531,6 +540,7 @@ async function aktion(a, el) {
     else if (a === 'frisch') { spinnerBtn(el, true); await budgetNeuLaden(true); toast('Rechte neu geprüft'); }
     else if (a === 'export') { spinnerBtn(el, true); const r = await api('api/budgets.php?aktion=exportieren', { body: { id: S.budget.id } }); exportToast(r.export); uebernehmen(r, true); renderBudget(); }
     else if (a === 'status') await statusWechseln(el.dataset.s);
+    else if (a === 'sperre') await budgetSperre(el.dataset.offen === '1');
     else if (a === 'verknuepfen') {
       const o = await ordnerWaehlen({ titel: 'Budgetordner zuordnen', hinweis: 'Falls der Budgetordner bei dir unter einem anderen Pfad liegt (z.B. als geteilter Ordner), wähle ihn hier aus.', knopf: 'Das ist der Budgetordner', schreibenNoetig: false });
       if (o) { const r = await api('api/budgets.php?aktion=ordner_verknuepfen', { body: { id: S.budget.id, nc_pfad: o.pfad } }); uebernehmen(r, true); renderBudget(); toast('Ordner zugeordnet', 'ok'); }
@@ -541,15 +551,27 @@ async function aktion(a, el) {
 async function statusWechseln(neu) {
   if (S.dirty) { toast('Bitte zuerst speichern', 'fehler'); return; }
   const texte = {
-    abrechnung: ['Abrechnung starten', 'Das Lager/der Anlass ist vorbei? Die <b>Budgetwerte werden eingefroren</b> und ihr erfasst ab jetzt die effektiven Beträge und ladet die Belege hoch. Ein Admin kann das rückgängig machen.'],
-    abgeschlossen: ['Abrechnung abschliessen', 'Danach kann nur noch ein Admin Änderungen vornehmen. Die finale Abrechnung wird nach Nextcloud exportiert.'],
-    budget: ['Zurück zur Budgetphase', 'Die eingefrorenen Budgetwerte werden wieder freigegeben (Formeln rechnen neu).'],
+    abrechnung: ['Abrechnung starten', 'Das Lager/der Anlass ist vorbei? Die <b>Budgetwerte werden eingefroren</b> und ihr erfasst ab jetzt die effektiven Beträge und ladet die Belege hoch. Das Budget lässt sich bei Bedarf später wieder öffnen und anpassen.'],
+    abgeschlossen: ['Abrechnung abschliessen', `Danach kann nur noch ein Admin Änderungen vornehmen. ${S.budget.inhalt.eingefroren ? '' : 'Das geöffnete Budget wird dabei wieder eingefroren. '}Die finale Abrechnung wird nach Nextcloud exportiert.`],
+    budget: ['Zurück zur Budgetphase', 'Die eingefrorenen Budgetwerte werden wieder freigegeben (Formeln rechnen neu). Erfasste Abrechnungswerte und Belege bleiben gespeichert. Um nur das Budget anzupassen, reicht «🔓 Budget bearbeiten» in der Abrechnung.'],
     abrechnung_zurueck: ['Abrechnung wieder öffnen', 'Die Abrechnung wird wieder bearbeitbar.'],
   };
   const schluessel_ = neu === 'abrechnung' && S.budget.status === 'abgeschlossen' ? 'abrechnung_zurueck' : neu;
   const [titel, text] = texte[schluessel_];
   if (!(await bestaetigen(titel, text, titel))) return;
   const r = await api('api/budgets.php?aktion=status', { body: { id: S.budget.id, status: neu } });
+  exportToast(r.export);
+  uebernehmen(r);
+  renderBudget();
+}
+
+async function budgetSperre(offen) {
+  if (S.dirty) { toast('Bitte zuerst speichern', 'fehler'); return; }
+  const [titel, text, knopf] = offen
+    ? ['Budget bearbeiten', 'Die Budgetspalte wird wieder bearbeitbar und rechnet live mit den Formeln und provisorischen Zahlen. <b>Alle Eingaben der Abrechnung und die Belege bleiben erhalten.</b> Wenn du fertig bist, frierst du das Budget wieder ein.', '🔓 Budget öffnen']
+    : ['Budget einfrieren', 'Die aktuellen Budgetwerte werden als feste Werte übernommen. Die Abrechnung bleibt unverändert.', '🔒 Einfrieren'];
+  if (!(await bestaetigen(titel, text, knopf))) return;
+  const r = await api('api/budgets.php?aktion=budget_sperre', { body: { id: S.budget.id, offen } });
   exportToast(r.export);
   uebernehmen(r);
   renderBudget();
@@ -677,7 +699,7 @@ function renderTabelle() {
     <div class="t-zeile zwischentotal"><div class="lbl">Zwischentotal ${esc(g.label)}</div>
       <div class="r" data-calc="gb:${g.key}"></div>${ist ? `<div class="r" data-calc="gi:${g.key}"></div><div class="r diff diff-zelle" data-calc="gd:${g.key}"></div>` : ''}<div></div></div>`;
   const totalZeile = (label, feld, klasse = 'total') => `<div class="t-zeile ${klasse}" data-total-zeile="${feld}"><div class="lbl">${label}</div><div class="r" data-calc="tb:${feld}"></div>${ist ? `<div class="r" data-calc="ti:${feld}"></div><div class="r diff diff-zelle" data-calc="td:${feld}"></div>` : ''}<div></div></div>`;
-  const kopfzeile = `<div class="t-zeile kopfzeile"><div class="lbl">Position</div><div class="r">Budget${eingefroren ? ' 🔒' : ''}</div>${ist ? '<div class="r">Abrechnung</div><div class="r diff-zelle">Differenz</div>' : ''}<div></div></div>`;
+  const kopfzeile = `<div class="t-zeile kopfzeile"><div class="lbl">Position</div><div class="r">Budget${eingefroren ? ' 🔒' : ist ? ' 🔓' : ''}</div>${ist ? '<div class="r">Abrechnung</div><div class="r diff-zelle">Differenz</div>' : ''}<div></div></div>`;
 
   let ausgaben = '';
   let zuschlagGesehen = false;
@@ -1217,7 +1239,7 @@ function renderEinstellungen() {
     <div class="karte pad" style="margin-bottom:16px"><h2>Ablauf</h2>
       <ol class="unter" style="padding-left:18px;margin-top:0">
         <li><b>Budget</b> – planen, Formeln rechnen mit provisorischen Zahlen.</li>
-        <li><b>Abrechnung</b> – nach dem Lager: Budget wird eingefroren, effektive Beträge und Belege erfassen.</li>
+        <li><b>Abrechnung</b> – nach dem Lager: Budget wird eingefroren, effektive Beträge und Belege erfassen. Mit «🔓 Budget bearbeiten» lässt sich das Budget wieder anpassen, ohne dass die Abrechnung verloren geht.</li>
         <li><b>Abgeschlossen</b> – nur noch Admins können ändern.</li>
       </ol>
       <div class="zeile-flex">
