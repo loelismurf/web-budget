@@ -64,7 +64,7 @@ Admins sind der lokale Admin aus der `.env`, MiData-Personen aus `MIDATA_ADMIN_I
 ## Ablauf eines Budgets
 
 1. **Budget**: Neues Budget → Vorlage wählen → Nextcloud-Ordner wählen oder erstellen. Eckdaten (Tage, TN, Leitung …) und Beträge erfassen, dann speichern. Excel/PDF landen automatisch in Nextcloud.
-2. **Abrechnung** (nach dem Lager): Budgetwerte werden eingefroren. Die Abrechnungsspalte rechnet Formeln mit den *definitiven* Personenzahlen. Leere Felder zeigen automatisch die **Summe der zugeordneten Belege**. Offene Rückerstattungen pro Person werden ausgewiesen.
+2. **Abrechnung** (nach dem Lager): Budgetwerte werden eingefroren. Mit «🔓 Budget bearbeiten» lässt sich das Budget jederzeit wieder öffnen und anpassen. Alle Eingaben der Abrechnung und die Belege bleiben dabei erhalten. Danach friert man es wieder ein. Die Abrechnungsspalte rechnet Formeln mit den *definitiven* Personenzahlen. Leere Felder zeigen automatisch die **Summe der zugeordneten Belege**. Offene Rückerstattungen pro Person werden ausgewiesen.
 3. **Abgeschlossen**: Nur noch Admins können ändern.
 
 ## Entwicklung / Tests

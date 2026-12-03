@@ -8,6 +8,7 @@
  * POST ?aktion=ordner_setzen  {id, nc_pfad}        Budgetordner aendern
  * POST ?aktion=ordner_verknuepfen {id, nc_pfad}    eigenen Pfad zum (geteilten) Ordner manuell zuordnen
  * POST ?aktion=status         {id, status}
+ * POST ?aktion=budget_sperre  {id, offen}       Budget waehrend der Abrechnung oeffnen (offen=true) bzw. wieder einfrieren
  * POST ?aktion=exportieren    {id}
  * POST ?aktion=loeschen       {id}  (Admin)
  */
@@ -174,7 +175,7 @@ try {
             fehler('Das Budget wurde inzwischen von ' . ($wer['display_name'] ?? 'jemand anderem') . ' geändert. Bitte neu laden.', 409, ['konflikt' => true]);
         }
         $neu = budget_inhalt_validieren(is_array($e['inhalt'] ?? null) ? $e['inhalt'] : []);
-        // Budgetspalte ist ab Abrechnung eingefroren (Aenderung nur via Status zurueck auf "budget")
+        // Budgetspalte ist ab Abrechnung eingefroren (Aenderung nur via budget_sperre oder Status zurueck auf "budget")
         $neu = budget_einfrieren_erzwingen($b['inhalt'], $neu);
         $meta = isset($e['meta']) && is_array($e['meta']) ? meta_lesen($e['meta'] + ['name' => $b['name']]) : null;
         $aenderungen = budget_aenderungen($b['inhalt'], $neu, beleg_summen($id));
@@ -230,11 +231,33 @@ try {
         if ($b['status'] !== 'abgeschlossen') { budget_bearbeiten_pflicht($b, $u); }
         elseif (!ist_admin($u)) { fehler('Abgeschlossen', 403); }
         $inhalt = $b['inhalt'];
-        if ($neu === 'abrechnung' && $b['status'] === 'budget') { $inhalt = budget_einfrieren($inhalt, beleg_summen($id)); }
+        // Beim Start der Abrechnung einfrieren, beim Abschliessen ein geoeffnetes Budget wieder einfrieren
+        if (($neu === 'abrechnung' && $b['status'] === 'budget') || ($neu === 'abgeschlossen' && empty($inhalt['eingefroren']))) {
+            $inhalt = budget_einfrieren($inhalt, beleg_summen($id));
+        }
         if ($neu === 'budget') { unset($inhalt['eingefroren']); }
         db_exec('UPDATE budgets SET status = ?, inhalt = ?, version = version + 1, updated_by = ?, updated_at = ? WHERE id = ?', [$neu, json_encode($inhalt, JSON_UNESCAPED_UNICODE), $u['id'], jetzt(), $id]);
         $texte = ['budget' => 'Zurück in Budgetphase', 'abrechnung' => 'Abrechnung gestartet', 'abgeschlossen' => 'Abrechnung abgeschlossen'];
         verlauf($id, (int) $u['id'], 'status', $texte[$neu]);
+        $export = budget_export_nach_nc($id, $u);
+        budget_antwort($id, $u, false, ['export' => $export]);
+    }
+
+    // ------------------------------------------------------------ Budget oeffnen / einfrieren
+    // Waehrend der Abrechnung kann das Budget wieder bearbeitet werden. Die Abrechnungswerte
+    // (Ist-Betraege, definitive Zahlen, Belege) bleiben dabei unveraendert erhalten.
+    if ($aktion === 'budget_sperre') {
+        budget_bearbeiten_pflicht($b, $u);
+        if ($b['status'] !== 'abrechnung') { fehler('Das Budget kann nur während der Abrechnung geöffnet oder eingefroren werden'); }
+        $offen = !empty($e['offen']);
+        $inhalt = $b['inhalt'];
+        if ($offen === empty($inhalt['eingefroren'])) { fehler($offen ? 'Das Budget ist bereits offen' : 'Das Budget ist bereits eingefroren'); }
+        if ($offen) { unset($inhalt['eingefroren']); }
+        else { $inhalt = budget_einfrieren($inhalt, beleg_summen($id)); }
+        $n = db_exec('UPDATE budgets SET inhalt = ?, version = version + 1, updated_by = ?, updated_at = ? WHERE id = ? AND version = ?',
+            [json_encode($inhalt, JSON_UNESCAPED_UNICODE), $u['id'], jetzt(), $id, $b['version']]);
+        if ($n !== 1) { fehler('Gleichzeitige Änderung erkannt. Bitte neu laden.', 409, ['konflikt' => true]); }
+        verlauf($id, (int) $u['id'], 'status', $offen ? 'Budget zur Bearbeitung geöffnet' : 'Budget wieder eingefroren');
         $export = budget_export_nach_nc($id, $u);
         budget_antwort($id, $u, false, ['export' => $export]);
     }

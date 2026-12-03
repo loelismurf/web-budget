@@ -259,13 +259,13 @@ function budget_einfrieren(array $inhalt, array $belegSummen = []): array
 }
 
 /**
- * Nicht-Admins duerfen das eingefrorene Budget nicht veraendern:
+ * Beim Speichern darf niemand das Einfrieren umgehen oder selbst setzen:
  * Flag und budget_fix-Werte aus der gespeicherten Version uebernehmen.
- * Neue Positionen erhalten budget_fix = 0.
+ * Neue Positionen erhalten budget_fix = 0. Oeffnen/Einfrieren nur ueber aktion=budget_sperre bzw. status.
  */
 function budget_einfrieren_erzwingen(array $alt, array $neu): array
 {
-    if (empty($alt['eingefroren'])) { return $neu; }
+    if (empty($alt['eingefroren'])) { unset($neu['eingefroren']); return $neu; }
     $fix = [];
     foreach ($alt['gruppen'] as $g) { foreach ($g['positionen'] as $p) { $fix[$p['key']] = $p['budget_fix'] ?? 0.0; } }
     foreach ($neu['gruppen'] as &$g) {
