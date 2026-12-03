@@ -17,6 +17,28 @@
   "budget": {
     "parameter": {"tage": 7, "tn": [32, 30], "js": [38, 36], "leitung": [9, 10], "verpflegung_satz": 9.5, "beitrag_tn": 220, "beitrag_leitung": 80, "js_satz": 7.6, "praevention_satz": 0.5, "praevention_fix": 150},
     "werte": {"reko_reise": [180, 164.4], "miete": [2400, 2400], "nebenkosten": [350, 412.35], "kurtaxe": [45.5, null], "kollektivbillett": [1280, 1199], "eintritte": [300, 255], "verbrauchsmaterial": [200, null], "apotheke": [80, 64.2], "porti": [40, 12], "rueckblick": [150, 0], "beitrag_abteilung": [500, 500], "spenden": [0, 250]},
-    "belege": {"kurtaxe": 49.0, "verbrauchsmaterial": 233.75, "verpflegung": 2980.4}
+    "belege": {"kurtaxe": 49.0, "verbrauchsmaterial": 233.75, "verpflegung": 2980.4},
+    "zusatz_personen": [
+      {"key": "kueche", "label": "Küche", "rolle": "person", "paar": true, "prov": 3, "def": 4, "kein_beitrag": true},
+      {"key": "hilfe", "label": "Hilfspersonen", "rolle": "person", "paar": true, "prov": 2, "def": 1},
+      {"key": "beitrag_hilfe", "label": "x", "rolle": "beitrag", "fuer": "hilfe", "einheit": "CHF", "wert": 40}
+    ]
+  },
+  "alt": {
+    "parameter": [
+      { "key": "tage", "label": "Anzahl Lagertage", "einheit": "Tage", "wert": 7 },
+      { "key": "tn", "label": "Anzahl Teilnehmende (TN)", "paar": true, "prov": 20, "def": 21 },
+      { "key": "js", "label": "J+S-angemeldete Personen", "paar": true, "prov": 30, "def": 22 },
+      { "key": "leitung", "label": "Leitung, Küche, Hilfspersonen", "paar": true, "prov": 8, "def": 7 },
+      { "key": "personen", "label": "Total Personen", "paar": true, "formel": "tn + leitung" },
+      { "key": "beitrag_tn", "label": "Lagerbeitrag pro TN", "einheit": "CHF", "wert": 200 },
+      { "key": "verpflegung_satz", "label": "Verpflegung", "einheit": "CHF", "wert": 9 }
+    ],
+    "gruppen": [
+      { "key": "einnahmen", "label": "Einnahmen", "typ": "einnahmen", "positionen": [
+        { "key": "lagerbeitraege", "label": "Lagerbeiträge", "formel": "beitrag_tn * tn + beitrag_leitung * leitung", "formel_ist": true },
+        { "key": "beitraege", "label": "Kollision", "budget": 5 }
+      ] }
+    ]
   }
 }

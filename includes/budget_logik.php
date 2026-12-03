@@ -155,6 +155,145 @@ function budget_berechnen(array $inhalt, array $belegSummen = []): array
 }
 
 /**
+ * Personenkategorien in den Eckdaten (identisch zu js/budget.js:personenNormalisieren).
+ *
+ * Parameter mit `rolle`:
+ *   person    Kategorie (paar), beliebig viele, `tn` immer vorhanden. `kein_beitrag` = zahlt keinen Lagerbeitrag.
+ *   js        J+S-angemeldete Personen (paar), immer vorhanden, zaehlt nicht zum Total.
+ *   total     Total Personen = Summe der Kategorien (Formel wird hier erzeugt).
+ *   beitrag   Lagerbeitrag pro Person einer Kategorie (`fuer` = Kategorie), nur ohne `kein_beitrag`.
+ *   beitraege Total Lagerbeitraege = Summe Beitrag × Anzahl (Formel wird hier erzeugt).
+ * Inhalte im alten Format (tn/js/leitung/personen/beitrag_tn ohne `rolle`) werden umgewandelt.
+ * Reihenfolge danach: Kategorien, Total, J+S, Beitraege, Total Beitraege, uebrige Eckdaten.
+ */
+function personen_normalisieren(array $inhalt): array
+{
+    $params = array_values($inhalt['parameter'] ?? []);
+    $gruppen = $inhalt['gruppen'] ?? [];
+    $hatRollen = false;
+    foreach ($params as $p) { if (!empty($p['rolle'])) { $hatRollen = true; break; } }
+
+    if (!$hatRollen) {
+        $altKeys = [];
+        foreach ($params as $p) { $altKeys[$p['key'] ?? ''] = true; }
+        foreach ($params as &$p) {
+            $k = $p['key'] ?? '';
+            if ($k === 'tn' || $k === 'leitung') { $p['rolle'] = 'person'; $p['label'] = preg_replace('/^Anzahl +/', '', (string) ($p['label'] ?? $k)); }
+            elseif ($k === 'js') { $p['rolle'] = 'js'; }
+            elseif ($k === 'personen') { $p['rolle'] = 'total'; }
+            elseif (preg_match('/^beitrag_(tn|leitung)$/', $k, $m)) { $p['rolle'] = 'beitrag'; $p['fuer'] = $m[1]; }
+        }
+        unset($p);
+        foreach ($params as &$p) {
+            if (($p['rolle'] ?? '') === 'person' && !isset($altKeys['beitrag_' . $p['key']])) { $p['kein_beitrag'] = true; }
+        }
+        unset($p);
+    }
+    // Bisherige Standardformel der Lagerbeitraege spaeter durch das neue Total ersetzen
+    $ersetzen = [];
+    if (!$hatRollen) {
+        $alt = ['beitrag_tn*tn+beitrag_leitung*leitung', 'beitrag_tn*tn'];
+        foreach ($gruppen as $gi => $g) {
+            foreach ($g['positionen'] ?? [] as $pi => $pos) {
+                if (in_array(preg_replace('/\s+/', '', (string) ($pos['formel'] ?? '')), $alt, true)) { $ersetzen[] = [$gi, $pi]; }
+            }
+        }
+    }
+
+    $belegt = [];
+    foreach ($params as $p) { $belegt[$p['key'] ?? ''] = true; }
+    foreach ($gruppen as $g) { foreach ($g['positionen'] ?? [] as $pos) { $belegt[$pos['key'] ?? ''] = true; } }
+    $frei = static function (string $basis) use (&$belegt): string {
+        $k = $basis;
+        for ($i = 2; isset($belegt[$k]); $i++) { $k = $basis . '_' . $i; }
+        $belegt[$k] = true;
+        return $k;
+    };
+
+    $personen = [];
+    $js = null;
+    $total = null;
+    $beitraegeTotal = null;
+    $beitrag = [];
+    $uebrige = [];
+    foreach ($params as $p) {
+        $rolle = ($p['key'] ?? '') === 'tn' ? 'person' : (string) ($p['rolle'] ?? '');
+        if ($rolle === 'js' && $js !== null) { $rolle = 'person'; }
+        if ($rolle === 'person') { $personen[] = $p; }
+        elseif ($rolle === 'js') { $js = $p; }
+        elseif ($rolle === 'total' && $total === null) { $total = $p; }
+        elseif ($rolle === 'beitraege' && $beitraegeTotal === null) { $beitraegeTotal = $p; }
+        elseif ($rolle === 'beitrag') { $beitrag[(string) ($p['fuer'] ?? '')] ??= $p; }
+        elseif ($rolle === '') { $uebrige[] = $p; }
+    }
+    $hatTn = false;
+    foreach ($personen as $p) { if ($p['key'] === 'tn') { $hatTn = true; } }
+    if (!$hatTn) {
+        $belegt['tn'] = true;
+        array_unshift($personen, ['key' => 'tn', 'label' => 'Teilnehmende (TN)']);
+    }
+    $js ??= ['key' => $frei('js'), 'label' => 'J+S-angemeldete Personen'];
+    $total ??= ['key' => $frei('personen'), 'label' => 'Total Personen'];
+    $beitraegeTotal ??= ['key' => $frei('beitraege'), 'label' => 'Total Lagerbeiträge'];
+
+    $paar = static function (array $p, string $rolle): array {
+        $n = ['key' => $p['key'], 'label' => $p['label'] ?? $p['key'], 'paar' => true, 'prov' => $p['prov'] ?? null, 'def' => $p['def'] ?? null, 'rolle' => $rolle];
+        if ($rolle === 'person' && !empty($p['kein_beitrag'])) { $n['kein_beitrag'] = true; }
+        return $n;
+    };
+    $outPersonen = [];
+    $outBeitrag = [];
+    $summe = [];
+    $produkte = [];
+    foreach ($personen as $p) {
+        $n = $paar($p, 'person');
+        $outPersonen[] = $n;
+        $summe[] = $n['key'];
+        if (!empty($n['kein_beitrag'])) { continue; }
+        $b = $beitrag[$n['key']] ?? ['key' => $frei('beitrag_' . $n['key']), 'wert' => null];
+        $outBeitrag[] = ['key' => $b['key'], 'label' => 'Lagerbeitrag ' . $n['label'], 'einheit' => 'CHF', 'wert' => $b['wert'] ?? null, 'rolle' => 'beitrag', 'fuer' => $n['key']];
+        $produkte[] = $b['key'] . ' * ' . $n['key'];
+    }
+    $outTotal = ['key' => $total['key'], 'label' => $total['label'] ?? 'Total Personen', 'paar' => true, 'formel' => implode(' + ', $summe), 'rolle' => 'total'];
+    $outBeitraege = ['key' => $beitraegeTotal['key'], 'label' => $beitraegeTotal['label'] ?? 'Total Lagerbeiträge', 'einheit' => 'CHF', 'paar' => true,
+        'formel' => $produkte ? implode(' + ', $produkte) : '0', 'rolle' => 'beitraege'];
+
+    foreach ($ersetzen as [$gi, $pi]) { $gruppen[$gi]['positionen'][$pi]['formel'] = $outBeitraege['key']; }
+    $inhalt['parameter'] = array_merge($outPersonen, [$outTotal, $paar($js, 'js')], $outBeitrag, [$outBeitraege], $uebrige);
+    $inhalt['gruppen'] = $gruppen;
+    return $inhalt;
+}
+
+/**
+ * J+S-angemeldete Personen duerfen nicht mehr sein als Total Personen.
+ * @return array<string,string> Spalte ('prov'|'def') => Fehlermeldung
+ */
+function personen_pruefen(array $inhalt): array
+{
+    $summe = ['prov' => 0.0, 'def' => 0.0];
+    $js = ['prov' => 0.0, 'def' => 0.0];
+    foreach ($inhalt['parameter'] ?? [] as $p) {
+        $rolle = $p['rolle'] ?? '';
+        if ($rolle !== 'person' && $rolle !== 'js') { continue; }
+        foreach (['prov', 'def'] as $s) {
+            if ($rolle === 'person') { $summe[$s] += budget_zahl($p[$s] ?? null); } else { $js[$s] += budget_zahl($p[$s] ?? null); }
+        }
+    }
+    $fehler = [];
+    foreach (['prov' => 'provisorisch', 'def' => 'definitiv'] as $s => $titel) {
+        if ($js[$s] > $summe[$s] + 1e-9) {
+            $fehler[$s] = sprintf('J+S-angemeldete Personen (%s: %s) dürfen nicht mehr sein als Total Personen (%s)', $titel, budget__zahltext($js[$s]), budget__zahltext($summe[$s]));
+        }
+    }
+    return $fehler;
+}
+
+function budget__zahltext(float $x): string
+{
+    return rtrim(rtrim(number_format($x, 2, '.', "'"), '0'), '.');
+}
+
+/**
  * Prueft und normalisiert einen vom Client gesendeten Budget-Inhalt.
  * Wirft InvalidArgumentException mit verstaendlicher Meldung.
  */
@@ -188,8 +327,16 @@ function budget_inhalt_validieren(array $inhalt): array
     if (!empty($inhalt['eingefroren'])) { $out['eingefroren'] = true; }
     foreach ($inhalt['parameter'] ?? [] as $p) {
         $key = (string) ($p['key'] ?? '');
-        $merke($key, 'Parameter');
+        if (!preg_match('/^[a-z_][a-z0-9_]{0,60}$/', $key)) {
+            throw new InvalidArgumentException("Ungültiger Schlüssel '$key' (Parameter) - erlaubt: a-z, 0-9, _");
+        }
         $np = ['key' => $key, 'label' => $text($p['label'] ?? $key)];
+        $rolle = (string) ($p['rolle'] ?? '');
+        if (in_array($rolle, ['person', 'js', 'total', 'beitrag', 'beitraege'], true)) {
+            $np['rolle'] = $rolle;
+            if ($rolle === 'person' && !empty($p['kein_beitrag'])) { $np['kein_beitrag'] = true; }
+            if ($rolle === 'beitrag') { $np['fuer'] = mb_substr((string) ($p['fuer'] ?? ''), 0, 61); }
+        }
         if (!empty($p['einheit'])) { $np['einheit'] = $text($p['einheit'], 20); }
         if (!empty($p['formel'])) { $np['formel'] = $text($p['formel'], 500); }
         if (!empty($p['paar'])) {
@@ -233,6 +380,10 @@ function budget_inhalt_validieren(array $inhalt): array
         }
         $out['gruppen'][] = $ng;
     }
+    $out = personen_normalisieren($out);
+    foreach ($out['parameter'] as $p) { $merke($p['key'], 'Parameter'); }
+    $jsFehler = personen_pruefen($out);
+    if ($jsFehler) { throw new InvalidArgumentException(implode('. ', $jsFehler) . '.'); }
     // Syntax aller Formeln pruefen
     foreach ($out['parameter'] as $p) {
         if (!empty($p['formel'])) { budget__formel_syntax($p['formel'], $p['label']); }

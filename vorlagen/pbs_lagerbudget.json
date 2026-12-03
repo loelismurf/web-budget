@@ -3,14 +3,15 @@
   "titel": "Lagerbudget PBS (cudesch PBS.3055.05)",
   "beschreibung": "Standard-Lagerbudget der Pfadibewegung Schweiz mit Rekognoszierung, Unterkunft, Verpflegung, Reise, Programm, Material, Organisation, Auswertung und Einnahmen inkl. J+S- und Präventionsbeitrag.",
   "parameter": [
+    { "key": "tn", "label": "Teilnehmende (TN)", "paar": true, "prov": null, "def": null, "rolle": "person" },
+    { "key": "leitung", "label": "Leitung, Küche, Hilfspersonen", "paar": true, "prov": null, "def": null, "rolle": "person" },
+    { "key": "personen", "label": "Total Personen", "paar": true, "formel": "tn + leitung", "rolle": "total" },
+    { "key": "js", "label": "J+S-angemeldete Personen", "paar": true, "prov": null, "def": null, "rolle": "js" },
+    { "key": "beitrag_tn", "label": "Lagerbeitrag Teilnehmende (TN)", "einheit": "CHF", "wert": null, "rolle": "beitrag", "fuer": "tn" },
+    { "key": "beitrag_leitung", "label": "Lagerbeitrag Leitung, Küche, Hilfspersonen", "einheit": "CHF", "wert": null, "rolle": "beitrag", "fuer": "leitung" },
+    { "key": "beitraege", "label": "Total Lagerbeiträge", "einheit": "CHF", "paar": true, "formel": "beitrag_tn * tn + beitrag_leitung * leitung", "rolle": "beitraege" },
     { "key": "tage", "label": "Anzahl Lagertage", "einheit": "Tage", "wert": null },
-    { "key": "tn", "label": "Anzahl Teilnehmende (TN)", "paar": true, "prov": null, "def": null },
-    { "key": "js", "label": "J+S-angemeldete Personen", "paar": true, "prov": null, "def": null },
-    { "key": "leitung", "label": "Leitung, Küche, Hilfspersonen", "paar": true, "prov": null, "def": null },
-    { "key": "personen", "label": "Total Personen", "paar": true, "formel": "tn + leitung" },
     { "key": "verpflegung_satz", "label": "Verpflegung: Franken pro Tag & Person", "einheit": "CHF", "wert": null },
-    { "key": "beitrag_tn", "label": "Lagerbeitrag pro TN", "einheit": "CHF", "wert": null },
-    { "key": "beitrag_leitung", "label": "Lagerbeitrag pro Leitungsperson", "einheit": "CHF", "wert": null },
     { "key": "js_satz", "label": "J+S-Beitrag pro Tag & Person", "einheit": "CHF", "wert": null },
     { "key": "praevention_satz", "label": "Präventionsbeitrag pro Tag & TN", "einheit": "CHF", "wert": null },
     { "key": "praevention_fix", "label": "Fixer Präventionsbeitrag", "einheit": "CHF", "wert": null }
@@ -97,7 +98,7 @@
     {
       "key": "einnahmen", "label": "Einnahmen", "typ": "einnahmen",
       "positionen": [
-        { "key": "lagerbeitraege", "label": "Lagerbeiträge (TN und Leitung)", "formel": "beitrag_tn * tn + beitrag_leitung * leitung", "formel_ist": true },
+        { "key": "lagerbeitraege", "label": "Lagerbeiträge", "formel": "beitraege", "formel_ist": true },
         { "key": "js_beitrag", "label": "J+S-Beitrag", "formel": "js_satz * tage * js", "formel_ist": true },
         { "key": "praevention", "label": "Präventionsbeitrag", "formel": "praevention_satz * tn * tage + praevention_fix", "formel_ist": true },
         { "key": "beitrag_abteilung", "label": "Beitrag Abteilung" },

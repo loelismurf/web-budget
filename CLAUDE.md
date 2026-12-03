@@ -16,7 +16,13 @@ Budgets nach Excel-Vorlage PBS-Lagerbudget (cudesch) erstellen. Nach dem Lager A
 - `vorlagen/*.json`: mitgelieferte Vorlagen. Eigene Vorlagen liegen in der Tabelle `vorlagen`.
 
 ## Datenmodell Budget (`budgets.inhalt`, JSON)
-- `parameter[]`: `{key, label, einheit?, paar?, prov?, def?, wert?, formel?}`. Bei `paar` gilt in der Budgetspalte `prov`, in der Abrechnungsspalte `def`.
+- `parameter[]`: `{key, label, einheit?, paar?, prov?, def?, wert?, formel?, rolle?}`. Bei `paar` gilt in der Budgetspalte `prov`, in der Abrechnungsspalte `def`.
+- **Personen** sind Parameter mit `rolle` (UI: Karte «Personen», Eckdaten zeigt nur Parameter ohne `rolle`):
+  - `person`: Kategorie, beliebig viele, `tn` immer vorhanden und nicht löschbar. `kein_beitrag: true` = zahlt keinen Lagerbeitrag.
+  - `beitrag` (`fuer: <kategorie>`, Key `beitrag_<kategorie>`): Lagerbeitrag pro Person, existiert nur ohne `kein_beitrag`.
+  - `js`: J+S-angemeldete Personen, immer vorhanden, **nicht** im Total, darf nicht grösser als das Total sein (prov und def getrennt, Server lehnt Speichern ab).
+  - `total` (Key `personen`) und `beitraege` (Key `beitraege`): Formeln werden erzeugt (Summe der Kategorien bzw. Σ Beitrag × Anzahl).
+  - `personen_normalisieren()` / `personenNormalisieren()` (PHP/JS identisch) erzeugt diese Struktur, ordnet die Parameter und wandelt alte Budgets (tn/js/leitung/personen/beitrag_tn ohne `rolle`) um. Läuft in `budget_inhalt_validieren()`, `budget_laden()` und im Client nach jeder Strukturänderung.
 - `gruppen[]`: `{key, label, typ: ausgaben|einnahmen, zuschlag?, positionen[]}`. `zuschlag` heisst: nicht in `lagerausgaben` enthalten.
 - `position`: `{key, label, budget, ist, formel?, formel_ist?, budget_manuell?, ist_manuell?, notiz?, budget_fix?}`.
   - Ist-Wert: erst Formel (wenn `formel_ist`), dann manueller Wert `ist`, sonst die **Summe der zugeordneten Belege**.
