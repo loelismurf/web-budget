@@ -1338,6 +1338,13 @@ async function zeigeAdmin(tab) {
     app.innerHTML = `<div class="hinweis fehler">Server nicht erreichbar: ${esc(e.message)}</div>`;
     return;
   }
+  // Seite per http geoeffnet, App ist aber fuer https konfiguriert -> umleiten (sonst kein Login moeglich)
+  const soll = S.me.konfig.app_url;
+  if (soll && soll.startsWith('https://') && location.protocol === 'http:') {
+    try {
+      if (new URL(soll).host === location.host) { location.replace('https://' + location.host + location.pathname + location.search + location.hash); return; }
+    } catch { /* ungueltige APP_URL - ignorieren */ }
+  }
   const ziel = !S.me.user ? '#/login' : location.hash.startsWith('#/login') ? '#/' : null;
   if (ziel && location.hash !== ziel) { letzterHash = ziel; location.hash = ziel; return; } // hashchange rendert
   route();

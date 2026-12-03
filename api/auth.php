@@ -39,6 +39,7 @@ if ($aktion === 'me') {
             'nc_url' => nc_basis(),
             'max_upload_mb' => (int) env('MAX_UPLOAD_MB', '20'),
             'app_name' => env('APP_NAME', 'Riko Budget'),
+            'app_url' => env('APP_URL'),
         ],
         'login_fehler' => $loginFehler,
     ]);

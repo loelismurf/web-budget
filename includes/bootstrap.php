@@ -142,16 +142,32 @@ function jetzt(): string
 function session_starten(): void
 {
     if (session_status() === PHP_SESSION_ACTIVE) { return; }
-    $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || str_starts_with(app_url(), 'https://');
+    // "secure" nach der TATSAECHLICHEN Verbindung setzen (nicht nach APP_URL): Ein Secure-Cookie
+    // auf einer http-Seite verwirft der Browser -> jede Anfrage neue Session -> CSRF-Fehler beim Login.
     session_name(env('SESSION_NAME', 'rikobudget'));
     session_set_cookie_params([
         'lifetime' => 0,
-        'path' => parse_url(app_url(), PHP_URL_PATH) ?: '/',
-        'secure' => $https,
+        'path' => '/',
+        'secure' => anfrage_ist_https(),
         'httponly' => true,
         'samesite' => 'Lax', // Lax ist noetig, damit der OAuth-Redirect von MiData die Session mitbringt
     ]);
+    // Faellt der Standard-Sessionordner aus (nicht beschreibbar), eigenen Ordner verwenden
+    $pfad = session_save_path();
+    $ordner = $pfad !== '' ? preg_replace('/^.*;/', '', $pfad) : sys_get_temp_dir();
+    if (!is_dir($ordner) || !is_writable($ordner)) {
+        $eigen = APP_ROOT . '/tmp/sessions';
+        if (!is_dir($eigen)) { @mkdir($eigen, 0700, true); }
+        if (is_writable($eigen)) { session_save_path($eigen); }
+    }
     session_start();
+}
+
+function anfrage_ist_https(): bool
+{
+    return (!empty($_SERVER['HTTPS']) && strtolower((string) $_SERVER['HTTPS']) !== 'off')
+        || strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https'
+        || (string) ($_SERVER['SERVER_PORT'] ?? '') === '443';
 }
 
 /** Session-Sperre frueh freigeben (parallele Requests blockieren sich sonst). */
@@ -172,7 +188,15 @@ function csrf_pruefen(): void
 {
     if (in_array(methode(), ['GET', 'HEAD', 'OPTIONS'], true)) { return; }
     $token = $_SERVER['HTTP_X_CSRF_TOKEN'] ?? ($_POST['csrf'] ?? '');
-    if (empty($_SESSION['csrf']) || !hash_equals($_SESSION['csrf'], (string) $token)) {
+    if (empty($_SESSION['csrf'])) {
+        // Keine Session vorhanden: Cookie kam nicht an (http statt https, Cookies blockiert) oder Session abgelaufen
+        fehler(
+            'Sitzung nicht gefunden. Bitte Seite neu laden' . (anfrage_ist_https() ? '' : ' und über https:// aufrufen') . ' – und Cookies für diese Seite erlauben.',
+            403,
+            ['csrf' => true, 'keine_session' => true]
+        );
+    }
+    if (!hash_equals($_SESSION['csrf'], (string) $token)) {
         fehler('Sitzung abgelaufen - bitte Aktion wiederholen', 403, ['csrf' => true]);
     }
 }

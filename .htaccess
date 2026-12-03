@@ -7,7 +7,7 @@ Options -Indexes
     RewriteCond %{HTTP:Authorization} ^(.*)
     RewriteRule .* - [E=HTTP_AUTHORIZATION:%1]
     # interne Verzeichnisse sperren
-    RewriteRule ^(includes|vorlagen|tests|extras|\.git)(/|$) - [F,L]
+    RewriteRule ^(includes|vorlagen|tests|extras|tmp|\.git)(/|$) - [F,L]
 </IfModule>
 
 <FilesMatch "^(\.env.*|schema\.sql|README\.md|CLAUDE\.md|\.gitignore|composer\..*)$">
