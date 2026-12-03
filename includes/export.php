@@ -26,11 +26,15 @@ function bericht_daten(array $budget, array $belege): array
             $c = $calc['positionen'][$p['key']];
             $posLabel[$p['key']] = $p['label'];
             $zeilen[] = [
+                'key' => $p['key'],
                 'label' => $p['label'],
                 'budget' => $c['budget'],
                 'ist' => $c['ist'],
                 'formel' => !empty($p['formel']) && $c['budget_quelle'] === 'formel' ? $p['formel'] : null,
+                'formel_ist' => !empty($p['formel']) && $c['ist_quelle'] === 'formel' ? $p['formel'] : null,
+                'fehler' => isset($calc['fehler'][$p['key']]),
                 'notiz' => $p['notiz'] ?? '',
+                'budget_quelle' => $c['budget_quelle'],
                 'ist_quelle' => $c['ist_quelle'],
             ];
         }
@@ -43,8 +47,9 @@ function bericht_daten(array $budget, array $belege): array
     foreach ($inhalt['parameter'] as $p) {
         $c = $calc['parameter'][$p['key']];
         $parameter[] = [
-            'label' => $p['label'], 'einheit' => $p['einheit'] ?? '', 'paar' => !empty($p['paar']),
+            'key' => $p['key'], 'label' => $p['label'], 'einheit' => $p['einheit'] ?? '', 'paar' => !empty($p['paar']),
             'prov' => $c['budget'], 'def' => $c['ist'], 'formel' => !empty($p['formel']),
+            'formel_text' => (string) ($p['formel'] ?? ''), 'fehler' => isset($calc['fehler'][$p['key']]),
         ];
     }
     $tz = new DateTimeZone('Europe/Zurich');
@@ -75,6 +80,106 @@ function bericht_daten(array $budget, array $belege): array
     ];
 }
 
+// ============================================================================ Formeln -> Excel
+/**
+ * Uebersetzt einen Formel-AST (formel_parsen) in eine Excel-Formel.
+ * $ref(name) liefert die Zellreferenz fuer eine Variable oder wirft FormelFehler.
+ * Das Verhalten entspricht formel_auswerten(): Division durch 0 ergibt 0,
+ * mround/round runden symmetrisch (wie Excel ROUND), min()/max() ohne Argumente 0.
+ */
+function formel_nach_excel(array $ast, callable $ref): string
+{
+    return formel__excel($ast, $ref)[0];
+}
+
+/** @return array{0:string,1:int} Ausdruck und Bindungsstaerke (1 = +-, 2 = * /, 3 = Vorzeichen, 4 = atomar) */
+function formel__excel(array $ast, callable $ref): array
+{
+    $klammer = static fn (array $t, int $min): string => $t[1] < $min ? '(' . $t[0] . ')' : $t[0];
+    switch ($ast[0]) {
+        case 'zahl': return [excel_zahl((float) $ast[1]), 4];
+        case 'var': return [$ref($ast[1]), 4];
+        case 'neg': return ['-' . $klammer(formel__excel($ast[1], $ref), 3), 3];
+        case 'bin':
+            $op = $ast[1];
+            $a = formel__excel($ast[2], $ref);
+            $b = formel__excel($ast[3], $ref);
+            if ($op === '+' || $op === '-') {
+                return [$a[0] . $op . $klammer($b, $op === '-' ? 2 : 1), 1];
+            }
+            $text = $klammer($a, 2) . $op . $klammer($b, 3);
+            if ($op === '/' && $ast[3][0] === 'zahl' && (float) $ast[3][1] == 0.0) { return ['0', 4]; }
+            if ($op === '/' && $ast[3][0] !== 'zahl') {
+                return ['IFERROR(' . $text . ',0)', 4]; // App: Division durch 0 ergibt 0
+            }
+            return [$text, 2];
+        case 'fn':
+            $args = array_map(static fn ($x) => formel__excel($x, $ref)[0], $ast[2]);
+            $a0 = $args[0] ?? '0';
+            switch ($ast[1]) {
+                case 'mround':
+                    // Excel MROUND scheitert bei negativen Werten, darum ROUND(x/schritt)*schritt
+                    $schrittAst = $ast[2][1] ?? ['zahl', 0.05];
+                    if ($schrittAst[0] === 'zahl') {
+                        $schritt = (float) $schrittAst[1];
+                        if ($schritt == 0.0) { return ['0', 4]; }
+                        if (abs($schritt) == 1.0) { return ['ROUND(' . $a0 . ',0)', 4]; }
+                        $s = excel_zahl(abs($schritt));
+                        return ['ROUND(' . $klammer(formel__excel($ast[2][0] ?? ['zahl', 0.0], $ref), 2) . "/$s,0)*$s", 2];
+                    }
+                    $s = $args[1];
+                    return ["IFERROR(ROUND(($a0)/($s),0)*($s),0)", 4];
+                case 'round':
+                    $st = $ast[2][1] ?? ['zahl', 0.0];
+                    return ['ROUND(' . $a0 . ',' . ($st[0] === 'zahl' ? (string) (int) $st[1] : 'TRUNC(' . $args[1] . ')') . ')', 4];
+                case 'min': return [$args ? 'MIN(' . implode(',', $args) . ')' : '0', 4];
+                case 'max': return [$args ? 'MAX(' . implode(',', $args) . ')' : '0', 4];
+                case 'sum': return [$args ? 'SUM(' . implode(',', $args) . ')' : '0', 4];
+                case 'abs': return ['ABS(' . $a0 . ')', 4];
+                case 'ceil': return ['CEILING(' . $a0 . ',1)', 4];
+                case 'floor': return ['FLOOR(' . $a0 . ',1)', 4];
+            }
+            throw new FormelFehler("Unbekannte Funktion '{$ast[1]}'");
+    }
+    throw new FormelFehler('Ungültige Formel');
+}
+
+function excel_zahl(float $x): string
+{
+    if ($x == floor($x) && abs($x) < 1e15) { return (string) (int) $x; }
+    return rtrim(rtrim(sprintf('%.10F', $x), '0'), '.');
+}
+
+/** Ist das Ergebnis der Formel bereits auf 2 Stellen gerundet? Dann braucht es kein ROUND(...;2) drumherum. */
+function formel__schon_gerundet(array $ast): bool
+{
+    if ($ast[0] !== 'fn') { return false; }
+    if ($ast[1] === 'round') {
+        return !isset($ast[2][1]) || ($ast[2][1][0] === 'zahl' && (int) $ast[2][1][1] <= 2);
+    }
+    if ($ast[1] === 'mround') {
+        $s = $ast[2][1] ?? ['zahl', 0.05];
+        if ($s[0] !== 'zahl') { return false; }
+        $h = abs((float) $s[1]) * 100;
+        return abs($h - round($h)) < 1e-9;
+    }
+    return in_array($ast[1], ['ceil', 'floor'], true);
+}
+
+/** Excel-Formel fuer eine App-Formel inkl. Rundung auf 2 Stellen wie in budget_berechnen(). */
+function formel_excel_gerundet(string $formel, callable $ref): string
+{
+    $ast = formel_parsen($formel);
+    $f = formel_nach_excel($ast, $ref);
+    return formel__schon_gerundet($ast) ? $f : "ROUND($f,2)";
+}
+
+/** Zeichenkette als Excel-Stringliteral. */
+function excel_text(string $s): string
+{
+    return '"' . str_replace('"', '""', $s) . '"';
+}
+
 // ============================================================================ ZIP
 function zip_bauen(array $dateien): string
 {
@@ -99,7 +204,7 @@ function zip_bauen(array $dateien): string
 const XLSX_STIL = [
     'standard' => 0, 'titel' => 1, 'fett' => 2, 'gruppe' => 3, 'zahl' => 4, 'zwischentotal' => 5,
     'hinweis' => 6, 'total_zahl' => 7, 'total_text' => 8, 'saldo_pos' => 9, 'saldo_neg' => 10,
-    'kopf' => 11, 'param' => 12, 'kopf_rechts' => 13, 'zwischentotal_text' => 14, 'umbruch' => 15,
+    'kopf' => 11, 'param' => 12, 'kopf_rechts' => 13, 'zwischentotal_text' => 14, 'umbruch' => 15, 'saldo' => 16,
 ];
 
 function xlsx_esc(string $s): string
@@ -123,19 +228,21 @@ final class XlsxBlatt
     public array $hoehen = [];
     public int $zeile = 0;
 
-    public function zelle(int $spalte, $wert, string $stil = 'standard', ?string $formel = null): string
+    /** Schreibt eine Zelle in die aktuelle Zeile (oder in $zeile, z. B. fuer nachtraeglich gesetzte Formeln). */
+    public function zelle(int $spalte, $wert, string $stil = 'standard', ?string $formel = null, ?int $zeile = null): string
     {
-        $ref = xlsx_spalte($spalte) . $this->zeile;
+        $zeile ??= $this->zeile;
+        $ref = xlsx_spalte($spalte) . $zeile;
         $s = XLSX_STIL[$stil];
         if ($formel !== null) {
             $v = is_numeric($wert) ? '<v>' . (0 + $wert) . '</v>' : '';
-            $this->zeilen[$this->zeile][$spalte] = "<c r=\"$ref\" s=\"$s\"><f>" . xlsx_esc($formel) . "</f>$v</c>";
+            $this->zeilen[$zeile][$spalte] = "<c r=\"$ref\" s=\"$s\"><f>" . xlsx_esc($formel) . "</f>$v</c>";
         } elseif ($wert === null || $wert === '') {
-            $this->zeilen[$this->zeile][$spalte] = "<c r=\"$ref\" s=\"$s\"/>";
+            $this->zeilen[$zeile][$spalte] = "<c r=\"$ref\" s=\"$s\"/>";
         } elseif (is_int($wert) || is_float($wert)) {
-            $this->zeilen[$this->zeile][$spalte] = "<c r=\"$ref\" s=\"$s\"><v>" . (0 + $wert) . '</v></c>';
+            $this->zeilen[$zeile][$spalte] = "<c r=\"$ref\" s=\"$s\"><v>" . (0 + $wert) . '</v></c>';
         } else {
-            $this->zeilen[$this->zeile][$spalte] = "<c r=\"$ref\" s=\"$s\" t=\"inlineStr\"><is><t xml:space=\"preserve\">" . xlsx_esc((string) $wert) . '</t></is></c>';
+            $this->zeilen[$zeile][$spalte] = "<c r=\"$ref\" s=\"$s\" t=\"inlineStr\"><is><t xml:space=\"preserve\">" . xlsx_esc((string) $wert) . '</t></is></c>';
         }
         return $ref;
     }
@@ -192,6 +299,35 @@ function export_xlsx(array $d): string
     $s = new XlsxBlatt();
     $s->breiten = $mitIst ? [54, 14, 14, 14, 36] : [54, 14, 40];
 
+    // Damit man in Excel weiterarbeiten kann, stehen ueberall echte Formeln:
+    // App-Formeln werden uebersetzt, Ist-Werte aus Belegen per SUMIF aus dem Blatt «Belege».
+    // Die Formeln koennen auf Zeilen weiter unten verweisen, darum werden sie erst
+    // geschrieben, wenn alle Zellreferenzen bekannt sind ($spaeter).
+    $refs = ['budget' => [], 'ist' => []];
+    $spaeter = [];
+    $formelZelle = static function (int $zeile, int $spalte, float $wert, string $stil, string $formel, string $spalteName) use ($s, &$refs): void {
+        $aufloesen = static function (string $name) use (&$refs, $spalteName): string {
+            if (!isset($refs[$spalteName][$name])) { throw new FormelFehler("Unbekannter Name '$name'"); }
+            return $refs[$spalteName][$name];
+        };
+        try {
+            $s->zelle($spalte, $wert, $stil, formel_excel_gerundet($formel, $aufloesen), $zeile);
+        } catch (FormelFehler $e) {
+            $s->zelle($spalte, $wert, $stil, null, $zeile); // Rueckfall: berechneter Wert
+        }
+    };
+
+    // Ist aus Belegen: SUMIF ueber die Spalte «Budgetposition» im Blatt «Belege»
+    $labelAnzahl = [];
+    foreach ($d['gruppen'] as $g) { foreach ($g['zeilen'] as $z) { $labelAnzahl[$z['label']] = ($labelAnzahl[$z['label']] ?? 0) + 1; } }
+    $belegFormel = static function (string $label, int $zeile) use ($labelAnzahl): ?string {
+        if ($label === '' || $labelAnzahl[$label] > 1 || mb_strlen($label) > 250) { return null; }
+        $kriterium = strpbrk($label, '*?~') === false && !preg_match('/^[<>=]/', $label)
+            ? "A$zeile"
+            : excel_text('=' . strtr($label, ['~' => '~~', '*' => '~*', '?' => '~?']));
+        return "SUMIF(Belege!\$D:\$D,$kriterium,Belege!\$F:\$F)";
+    };
+
     $s->neueZeile(26);
     $s->zelle(0, ($d['status'] === 'budget' ? 'Budget: ' : 'Budget & Abrechnung: ') . $d['name'], 'titel');
     $s->merge(0, $letzte);
@@ -213,18 +349,23 @@ function export_xlsx(array $d): string
     for ($i = 3; $i <= $letzte; $i++) { $s->zelle($i, '', 'kopf'); }
     foreach ($d['parameter'] as $p) {
         $s->neueZeile();
+        $r = $s->zeile;
         $s->zelle(0, $p['label'] . ($p['einheit'] && $p['einheit'] !== 'Tage' ? ' (' . $p['einheit'] . ')' : ''), $p['formel'] ? 'fett' : 'standard');
         $stil = $p['einheit'] === 'CHF' ? 'zahl' : 'param';
-        if ($p['paar']) {
-            $s->zelle(1, $p['prov'], $stil);
-            $s->zelle(2, $p['def'], $stil);
+        $zweiSpalten = $p['paar'] || $p['formel'];
+        $refs['budget'][$p['key']] = "B$r";
+        $refs['ist'][$p['key']] = $zweiSpalten ? "C$r" : "B$r";
+        if ($p['formel'] && !$p['fehler']) {
+            $spaeter[] = static fn () => $formelZelle($r, 1, $p['prov'], $stil, $p['formel_text'], 'budget');
+            $spaeter[] = static fn () => $formelZelle($r, 2, $p['def'], $stil, $p['formel_text'], 'ist');
         } else {
             $s->zelle(1, $p['prov'], $stil);
+            if ($zweiSpalten) { $s->zelle(2, $p['def'], $stil); }
         }
     }
 
     // ---- Tabellenkopf
-    $kopf = function () use ($s, $mitIst, $letzte): void {
+    $kopf = function () use ($s, $mitIst): void {
         $s->neueZeile();
         $s->neueZeile(18);
         $s->zelle(0, 'Position', 'kopf');
@@ -240,7 +381,7 @@ function export_xlsx(array $d): string
     $bemerkungSpalte = $mitIst ? 4 : 2;
 
     $zwischentotale = ['ausgaben' => [], 'einnahmen' => [], 'lager' => []];
-    $gruppeSchreiben = function (array $g) use ($s, $mitIst, $bemerkungSpalte, &$zwischentotale): void {
+    $gruppeSchreiben = function (array $g) use ($s, $mitIst, $bemerkungSpalte, &$zwischentotale, &$refs, &$spaeter, $formelZelle, $belegFormel): void {
         $s->neueZeile();
         $s->neueZeile(18);
         $s->zelle(0, $g['label'], 'gruppe');
@@ -248,42 +389,61 @@ function export_xlsx(array $d): string
         $start = $s->zeile + 1;
         foreach ($g['zeilen'] as $z) {
             $s->neueZeile();
+            $r = $s->zeile;
+            $refs['budget'][$z['key']] = "B$r";
+            if ($mitIst) { $refs['ist'][$z['key']] = "C$r"; }
             $s->zelle(0, $z['label']);
-            $s->zelle(1, $z['budget'], 'zahl');
-            if ($mitIst) {
-                $s->zelle(2, $z['ist'], 'zahl');
-                $r = $s->zeile;
-                $s->zelle(3, $z['ist'] - $z['budget'], 'zahl', ($g['typ'] === 'einnahmen' ? "C$r-B$r" : "C$r-B$r"));
-            }
             $bem = $z['notiz'];
-            if ($z['formel']) { $bem = trim('Formel: ' . $z['formel'] . ($bem !== '' ? ' · ' . $bem : '')); }
+            if ($z['formel'] && !$z['fehler']) {
+                $spaeter[] = static fn () => $formelZelle($r, 1, $z['budget'], 'zahl', $z['formel'], 'budget');
+            } else {
+                $s->zelle(1, $z['budget'], 'zahl');
+                if ($z['formel']) { $bem = trim('Formel: ' . $z['formel'] . ($bem !== '' ? ' · ' . $bem : '')); }
+            }
+            if ($mitIst) {
+                if ($z['formel_ist'] && !$z['fehler']) {
+                    $spaeter[] = static fn () => $formelZelle($r, 2, $z['ist'], 'zahl', $z['formel_ist'], 'ist');
+                } else {
+                    $s->zelle(2, $z['ist'], 'zahl', $z['ist_quelle'] === 'belege' ? $belegFormel($z['label'], $r) : null);
+                }
+                $s->zelle(3, $z['ist'] - $z['budget'], 'zahl', "C$r-B$r");
+            }
             $s->zelle($bemerkungSpalte, $bem, 'hinweis');
         }
         $ende = $s->zeile;
         $s->neueZeile();
+        $r = $s->zeile;
+        $refs['budget']['gruppe_' . $g['key']] = "B$r";
+        if ($mitIst) { $refs['ist']['gruppe_' . $g['key']] = "C$r"; }
         $s->zelle(0, 'Zwischentotal ' . $g['label'], 'zwischentotal_text');
         $s->zelle(1, $g['budget'], 'zwischentotal', $ende >= $start ? "SUM(B$start:B$ende)" : '0');
         if ($mitIst) {
             $s->zelle(2, $g['ist'], 'zwischentotal', $ende >= $start ? "SUM(C$start:C$ende)" : '0');
-            $r = $s->zeile;
             $s->zelle(3, $g['ist'] - $g['budget'], 'zwischentotal', "C$r-B$r");
         }
         $s->zelle($bemerkungSpalte, '', 'zwischentotal_text');
-        $zwischentotale[$g['typ']][] = $s->zeile;
-        if ($g['typ'] === 'ausgaben' && !$g['zuschlag']) { $zwischentotale['lager'][] = $s->zeile; }
+        $zwischentotale[$g['typ']][] = $r;
+        if ($g['typ'] === 'ausgaben' && !$g['zuschlag']) { $zwischentotale['lager'][] = $r; }
     };
-    $totalZeile = function (string $label, float $budget, float $ist, array $zeilenRefs) use ($s, $mitIst, $bemerkungSpalte): int {
+    // Totalzeile; die Summenformel folgt am Schluss, wenn alle Zwischentotale bekannt sind
+    $totalZeile = function (string $label, string $art, string $name) use ($s, $mitIst, $bemerkungSpalte, $d, &$zwischentotale, &$refs, &$spaeter): int {
         $s->neueZeile(18);
+        $r = $s->zeile;
+        $refs['budget'][$name] = "B$r";
+        if ($mitIst) { $refs['ist'][$name] = "C$r"; }
+        $b = $d['total']['budget'][$name];
+        $i = $d['total']['ist'][$name];
         $s->zelle(0, $label, 'total_text');
-        $fb = $zeilenRefs ? implode('+', array_map(static fn ($r) => "B$r", $zeilenRefs)) : '0';
-        $s->zelle(1, $budget, 'total_zahl', $fb);
-        if ($mitIst) {
-            $s->zelle(2, $ist, 'total_zahl', $zeilenRefs ? implode('+', array_map(static fn ($r) => "C$r", $zeilenRefs)) : '0');
-            $r = $s->zeile;
-            $s->zelle(3, $ist - $budget, 'total_zahl', "C$r-B$r");
-        }
+        $spaeter[] = static function () use ($s, $r, $art, $b, $i, $mitIst, &$zwischentotale): void {
+            $summe = static fn (string $sp) => $zwischentotale[$art] ? implode('+', array_map(static fn ($z) => "$sp$z", $zwischentotale[$art])) : '0';
+            $s->zelle(1, $b, 'total_zahl', $summe('B'), $r);
+            if ($mitIst) {
+                $s->zelle(2, $i, 'total_zahl', $summe('C'), $r);
+                $s->zelle(3, $i - $b, 'total_zahl', "C$r-B$r", $r);
+            }
+        };
         $s->zelle($bemerkungSpalte, '', 'total_text');
-        return $s->zeile;
+        return $r;
     };
 
     $kopf();
@@ -293,19 +453,23 @@ function export_xlsx(array $d): string
         if ($g['typ'] !== 'ausgaben') { continue; }
         if ($g['zuschlag'] && !$hatZuschlag) {
             $s->neueZeile();
-            $totalZeile('Total Lagerausgaben', $t['budget']['lagerausgaben'], $t['ist']['lagerausgaben'], $zwischentotale['lager']);
+            $totalZeile('Total Lagerausgaben', 'lager', 'lagerausgaben');
             $hatZuschlag = true;
         }
         $gruppeSchreiben($g);
     }
     $s->neueZeile();
-    $zAus = $totalZeile('Total Ausgaben', $t['budget']['ausgaben'], $t['ist']['ausgaben'], $zwischentotale['ausgaben']);
+    $zAus = $totalZeile('Total Ausgaben', 'ausgaben', 'ausgaben');
+    if (!$hatZuschlag) { // ohne Zuschlagsgruppen sind Lagerausgaben = Ausgaben
+        $refs['budget']['lagerausgaben'] = "B$zAus";
+        if ($mitIst) { $refs['ist']['lagerausgaben'] = "C$zAus"; }
+    }
 
     foreach ($d['gruppen'] as $g) {
         if ($g['typ'] === 'einnahmen') { $gruppeSchreiben($g); }
     }
     $s->neueZeile();
-    $zEin = $totalZeile('Total Einnahmen', $t['budget']['einnahmen'], $t['ist']['einnahmen'], $zwischentotale['einnahmen']);
+    $zEin = $totalZeile('Total Einnahmen', 'einnahmen', 'einnahmen');
 
     // ---- Bilanz
     $s->neueZeile();
@@ -323,27 +487,30 @@ function export_xlsx(array $d): string
     $s->neueZeile(20);
     $r = $s->zeile;
     $s->zelle(0, 'Überschuss / Defizit', 'total_text');
-    $s->zelle(1, $t['budget']['saldo'], $t['budget']['saldo'] < 0 ? 'saldo_neg' : 'saldo_pos', 'B' . ($r - 2) . '-B' . ($r - 1));
+    $s->zelle(1, $t['budget']['saldo'], 'saldo', 'B' . ($r - 2) . '-B' . ($r - 1));
     if ($mitIst) {
-        $s->zelle(2, $t['ist']['saldo'], $t['ist']['saldo'] < 0 ? 'saldo_neg' : 'saldo_pos', 'C' . ($r - 2) . '-C' . ($r - 1));
+        $s->zelle(2, $t['ist']['saldo'], 'saldo', 'C' . ($r - 2) . '-C' . ($r - 1));
         $s->zelle(3, $t['ist']['saldo'] - $t['budget']['saldo'], 'total_zahl', "C$r-B$r");
     }
     $s->zelle($bemerkungSpalte, '', 'total_text');
     $s->neueZeile();
     $s->neueZeile();
     $s->zelle(0, 'Erstellt mit ' . $d['app'] . ' – Vorlage nach cudesch PBS.3055.05', 'hinweis');
+    $s->neueZeile();
+    $s->zelle(0, 'Alle Beträge sind Formeln und rechnen in Excel weiter. Änderungen in dieser Datei werden nicht in ' . $d['app'] . ' übernommen.', 'hinweis');
 
+    foreach ($spaeter as $f) { $f(); }
     $blaetter = ['Budget' => $s->xml()];
 
-    // ---- Belege
-    if ($d['belege']) {
+    // ---- Belege (in der Abrechnung immer, damit die SUMIF-Formeln ein Ziel haben)
+    if ($d['belege'] || $mitIst) {
         $b = new XlsxBlatt();
         $b->breiten = [8, 12, 40, 34, 22, 14, 14, 40];
         $b->neueZeile(24);
         $b->zelle(0, 'Belege: ' . $d['name'], 'titel');
         $b->merge(0, 7);
         $b->neueZeile();
-        $b->zelle(0, 'Stand ' . $d['stand'] . ' – Dateien im Nextcloud-Ordner «Belege»', 'hinweis');
+        $b->zelle(0, 'Stand ' . $d['stand'] . ' – Dateien im Nextcloud-Ordner «Belege». Die Spalte «Budgetposition» bestimmt, wo der Betrag im Budget gezählt wird.', 'hinweis');
         $b->merge(0, 7);
         $b->neueZeile();
         $b->neueZeile(18);
@@ -362,6 +529,7 @@ function export_xlsx(array $d): string
             $b->zelle(6, $bl['rueckerstattet'] ? 'ja' : 'offen');
             $b->zelle(7, $bl['datei'] !== '' ? $bl['datei'] : '(ohne Datei)', 'hinweis');
         }
+        if (!$d['belege']) { $b->neueZeile(); } // leere Zeile, damit die Summe einen Bereich hat
         $ende = $b->zeile;
         $b->neueZeile(18);
         $b->zelle(0, 'Total', 'total_text');
@@ -383,8 +551,9 @@ function export_xlsx(array $d): string
             for ($i = 1; $i <= 5; $i++) { $b->zelle($i, '', 'gruppe'); }
             foreach ($offen as $wer => $summe) {
                 $b->neueZeile();
-                $b->zelle(2, $wer);
-                $b->zelle(5, round($summe, 2), 'zahl');
+                $r = $b->zeile;
+                $b->zelle(2, (string) $wer);
+                $b->zelle(5, round($summe, 2), 'zahl', "SUMIFS(F\$$start:F\$$ende,E\$$start:E\$$ende,C$r,G\$$start:G\$$ende,\"offen\")");
             }
         }
         $blaetter['Belege'] = $b->xml(true);
@@ -438,7 +607,8 @@ function xlsx_styles(): string
     $zahl = 164;
     $param = 165;
     return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' .
-        '<numFmts count="2"><numFmt numFmtId="164" formatCode="#,##0.00;[Red]-#,##0.00"/><numFmt numFmtId="165" formatCode="#,##0.##"/></numFmts>' .
+        '<numFmts count="3"><numFmt numFmtId="164" formatCode="#,##0.00;[Red]-#,##0.00"/><numFmt numFmtId="165" formatCode="#,##0.##"/>' .
+        '<numFmt numFmtId="166" formatCode="[Color10]#,##0.00;[Red]-#,##0.00"/></numFmts>' .
         '<fonts count="7">' .
         '<font><sz val="10"/><name val="Arial"/></font>' .
         '<font><b/><sz val="10"/><name val="Arial"/></font>' .
@@ -458,7 +628,7 @@ function xlsx_styles(): string
         '<border><top style="thin"><color rgb="FF1F4E3D"/></top><bottom style="double"><color rgb="FF1F4E3D"/></bottom></border>' .
         '</borders>' .
         '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' .
-        '<cellXfs count="16">' .
+        '<cellXfs count="17">' .
         '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' .                                                   // 0 standard
         '<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"><alignment vertical="center"/></xf>' .   // 1 titel
         '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>' .                                     // 2 fett
@@ -475,6 +645,7 @@ function xlsx_styles(): string
         '<xf numFmtId="0" fontId="4" fillId="3" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>' . // 13 kopf_rechts
         '<xf numFmtId="0" fontId="1" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1"/>' .                     // 14 zwischentotal_text
         '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment wrapText="1" vertical="top"/></xf>' . // 15 umbruch
+        '<xf numFmtId="166" fontId="1" fillId="4" borderId="3" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1"/>' . // 16 saldo (Farbe je nach Vorzeichen)
         '</cellXfs>' .
         '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>' .
         '</styleSheet>';

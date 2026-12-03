@@ -4,7 +4,7 @@ Budgets und Abrechnungen für Lager und Anlässe der Pfadi Riko.
 
 - **Budget erstellen** nach der PBS-Vorlage (cudesch PBS.3055.05), inklusive Formeln wie 2 % der Miete, Verpflegung = Satz × Personen × Tage, 5 % Unvorhergesehenes, J+S- und Präventionsbeitrag. Positionen und Gruppen sind frei erweiterbar.
 - **Abrechnung** nach dem Lager: Das Budget wird eingefroren. Ihr erfasst die effektiven Beträge und ladet die Belege hoch (PDF oder Foto, auch direkt vom Handy).
-- **Nextcloud** (cloud.pfadiaargau.ch): Nach **jeder** gespeicherten Änderung legt das Tool Budget/Abrechnung als Excel **und/oder** PDF in den gewählten Ordner. Belege landen im Unterordner `Belege/` (`B001_2027-07-14_Migros.pdf`).
+- **Nextcloud** (cloud.pfadiaargau.ch): Nach **jeder** gespeicherten Änderung legt das Tool Budget/Abrechnung als Excel **und/oder** PDF in den gewählten Ordner. Im Excel stehen echte Formeln (Eckdaten → Positionen → Totale, Belege per SUMIF), man kann also auch nur im Excel weiterrechnen. Änderungen im Excel werden aber nicht ins Tool zurückübernommen. Belege landen im Unterordner `Belege/` (`B001_2027-07-14_Migros.pdf`).
 - **Login über MiData** (db.scout.ch, OAuth) plus ein lokaler **Admin-Login**.
 - **Rechte kommen aus Nextcloud:** Wer im Budgetordner Schreibrecht hat, darf bearbeiten. Alle anderen sehen das Budget nur lesend.
 

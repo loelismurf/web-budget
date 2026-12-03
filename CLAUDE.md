@@ -12,7 +12,7 @@ Budgets nach Excel-Vorlage PBS-Lagerbudget (cudesch) erstellen. Nach dem Lager A
   - Budgetordner werden über die **`oc:fileid`** identifiziert. Der Pfad pro User wird in `budget_nc_pfade` gecacht (5 min). Erst wird der bekannte Pfad geprüft, dann WebDAV-SEARCH nach fileid (geteilte Ordner liegen bei jedem User anders).
   - Schreibrecht = Ordner-Permission enthält `C`.
 - `includes/budget_logik.php` und `js/budget.js`: **identische** Berechnung, ebenso `includes/formel.php` und `js/formel.js` (eigene Formelsprache, kein eval). Änderungen immer in beiden nachziehen und `tests/paritaet.*` laufen lassen.
-- `includes/export.php`: eigener ZIP-/XLSX-Writer mit echten SUM-Formeln. `includes/pdf.php`: eigener PDF-Writer (Helvetica, WinAnsi).
+- `includes/export.php`: eigener ZIP-/XLSX-Writer. Im XLSX sind alle berechneten Zellen echte Excel-Formeln, damit man nur in Excel weiterarbeiten kann. Die App-Formeln übersetzt `formel_nach_excel()` (gleiche Semantik wie `formel_auswerten()`: Division durch 0 = 0, symmetrisches Runden, Ergebnis auf 2 Stellen). Ist-Werte aus Belegen kommen per `SUMIF` aus dem Blatt «Belege». Wenn sich etwas nicht übersetzen lässt (Fehler, Zirkelbezug, doppelte Positionsnamen), steht der Wert drin. Änderungen im Excel fliessen **nicht** in die App zurück. Test: `php tests/export_excel.php <ordner>`, danach `tests/export_excel_pruefen.ps1 <ordner>` (rechnet mit Excel nach und vergleicht). `includes/pdf.php`: eigener PDF-Writer (Helvetica, WinAnsi).
 - `vorlagen/*.json`: mitgelieferte Vorlagen. Eigene Vorlagen liegen in der Tabelle `vorlagen`.
 
 ## Datenmodell Budget (`budgets.inhalt`, JSON)
