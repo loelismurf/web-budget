@@ -206,7 +206,7 @@ async function route() {
 function renderLogin() {
   const k = S.me?.konfig || {};
   app.innerHTML = `<div class="login-wrap"><div class="karte">
-    <svg class="logo" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="currentColor"/><path d="M16 6l8 14H8z" fill="none" stroke="#fff" stroke-width="2.2" stroke-linejoin="round"/><path d="M11 25h10" stroke="#bbdec8" stroke-width="2.2" stroke-linecap="round"/></svg>
+    <img class="logo" src="img/logo.png" alt="Riko Spreitenbach">
     <h1>${esc(k.app_name || 'Riko Budget')}</h1>
     <p class="unter">Budgets und Abrechnungen für Lager und Anlässe – mit Ablage auf der Pfadi-Nextcloud.</p>
     ${S.me?.login_fehler ? `<div class="hinweis fehler" style="text-align:left;margin:14px 0">${esc(S.me.login_fehler)}</div>` : ''}
