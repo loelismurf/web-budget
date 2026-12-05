@@ -41,7 +41,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
   padding: 0 20px; height: 56px;
 }
 .kopf .marke { display: flex; align-items: center; gap: 10px; color: #fff; text-decoration: none; font-weight: 700; letter-spacing: .2px; }
-.kopf .marke svg { width: 26px; height: 26px; }
+.kopf .logo-feld { display: flex; align-items: center; background: #fff; border-radius: 8px; padding: 2px 5px; height: 42px; }
+.kopf .logo-feld img { height: 38px; width: auto; display: block; }
 .kopf .rechts { margin-left: auto; display: flex; align-items: center; gap: 8px; }
 .kopf .k-btn {
   background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.18); color: #fff;
@@ -112,7 +113,7 @@ textarea.eingabe { min-height: 70px; resize: vertical; }
 /* ---------- Login */
 .login-wrap { max-width: 420px; margin: 8vh auto 0; }
 .login-wrap .karte { padding: 32px; text-align: center; }
-.login-wrap .logo { width: 56px; height: 56px; margin: 0 auto 12px; color: var(--gruen); }
+.login-wrap .logo { height: 110px; width: auto; display: block; margin: 0 auto 12px; }
 .login-wrap details { margin-top: 22px; text-align: left; }
 .login-wrap summary { cursor: pointer; color: var(--text-3); font-size: 13px; text-align: center; }
 
