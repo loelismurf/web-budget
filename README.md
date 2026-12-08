@@ -6,7 +6,7 @@ Budgets und Abrechnungen für Lager und Anlässe der Pfadi Riko.
 - **Personen**: Teilnehmende (TN) und J+S-angemeldete Personen sind immer da, weitere Kategorien (Leitung, Küche, Gäste …) lassen sich beliebig ergänzen. Pro Kategorie gibt es einen Lagerbeitrag pro Person, ausser bei «Zahlt keinen Lagerbeitrag». Das Total Personen zählt J+S nicht mit, und J+S darf nicht grösser als das Total sein.
 - **Abrechnung** nach dem Lager: Das Budget wird eingefroren. Ihr erfasst die effektiven Beträge und ladet die Belege hoch (PDF oder Foto, auch direkt vom Handy).
 - **Nextcloud** (cloud.pfadiaargau.ch): Nach **jeder** gespeicherten Änderung legt das Tool Budget/Abrechnung als Excel **und/oder** PDF in den gewählten Ordner. Im Excel stehen echte Formeln (Eckdaten → Positionen → Totale, Belege per SUMIF), man kann also auch nur im Excel weiterrechnen. Änderungen im Excel werden aber nicht ins Tool zurückübernommen. Belege landen im Unterordner `Belege/` (`B001_2027-07-14_Migros.pdf`).
-- **Login über MiData** (db.scout.ch, OAuth) plus ein lokaler **Admin-Login**.
+- **Login** mit eigenem Konto (Benutzername oder E-Mail und Passwort, Registrierung direkt auf der Anmeldeseite) und optional **über MiData** (db.scout.ch, OAuth). Beide Kontoarten laufen parallel.
 - **Rechte kommen aus Nextcloud:** Wer im Budgetordner Schreibrecht hat, darf bearbeiten. Alle anderen sehen das Budget nur lesend.
 
 Technik: PHP 8.1+ ohne Composer, MySQL/MariaDB, Vanilla-JS ohne Build-Step. Läuft auf netcup Shared Hosting.
@@ -16,18 +16,26 @@ Technik: PHP 8.1+ ohne Composer, MySQL/MariaDB, Vanilla-JS ohne Build-Step. Läu
 ## Installation (netcup Webhosting)
 
 1. **Datenbank anlegen** im netcup CCP (MySQL/MariaDB). Name, Benutzer, Passwort und Host notieren.
-2. **MiData-OAuth-Applikation** anlegen: db.scout.ch → Abteilung → *Einstellungen* → *OAuth-Applikationen* → Neu
-   - Redirect-URI: `https://<deine-domain>/oauth/midata.php`
-   - Scopes: `with_roles` (enthält Name und E-Mail)
-   - Client-ID und Secret notieren
+2. **MiData-OAuth (optional)**: Ohne MiData funktioniert das Tool mit eigenen Konten. Für den MiData-Button die OAuth-Applikation bei der PBS beantragen (Antragsformular). Angaben:
+   - Redirect-URI: `https://<deine-domain>/oauth/midata.php` (muss https sein)
+   - Scope: `with_roles` (enthält Name, E-Mail und Rollen). Wenn nur `name` bzw. `email` bewilligt wird, siehe unten.
+   - Client-ID und Secret notieren und in der `.env` eintragen.
 3. **Dateien hochladen** per FTP in den Ordner der (Sub-)Domain. `tests/` und `README.md` sind optional.
-4. **`.env.example` nach `.env` kopieren** und ausfüllen: DB, `APP_URL`, `ADMIN_PASSWORD`, `MIDATA_CLIENT_ID/SECRET`, optional `MIDATA_ERLAUBTE_GRUPPEN`.
+4. **`.env.example` nach `.env` kopieren** und ausfüllen: DB, `APP_URL`, `ADMIN_PASSWORD`, `REGISTRIERUNG`, optional `MIDATA_CLIENT_ID/SECRET` und `MIDATA_ERLAUBTE_GRUPPEN`.
 5. **`https://<deine-domain>/install.php` aufrufen**. Anmeldung mit DB-Benutzer und DB-Passwort aus der `.env`. Das Skript
    - erzeugt `APP_KEY` (verschlüsselt die Nextcloud-App-Passwörter, danach **nie mehr ändern**),
    - legt die Tabellen an,
    - legt den lokalen Admin an.
 6. **`install.php` löschen** und `ADMIN_PASSWORD` aus der `.env` entfernen.
 7. **HTTPS** aktivieren (Let's Encrypt im CCP). Unter *Admin → System* zeigt die App, ob alles passt.
+
+### Eigene Konten (Registrierung)
+Auf der Anmeldeseite gibt es «Registrieren» (Name, E-Mail, Benutzername, Passwort). `REGISTRIERUNG` in der `.env` steuert, was danach passiert:
+- `freischaltung` (Standard): Das Konto ist erst nach Freischaltung durch einen Admin aktiv (*Admin → Benutzer*, Häkchen «Aktiv»).
+- `offen`: Das Konto ist sofort aktiv. Achtung: Alle angemeldeten Personen können alle Budgets lesen.
+- `aus`: Keine Registrierung. Konten entstehen nur über MiData oder durch Admins.
+
+Anmelden geht mit Benutzername oder E-Mail. Das Passwort ändert man im Benutzermenü.
 
 ### MiData-App lässt sich nicht anpassen (Redirect-URI auf der Hauptdomain)
 Ist in MiData nur eine Adresse auf der Hauptdomain hinterlegt (z.B. `https://pfadiriko.ch/oauth/midata.php`):
@@ -60,7 +68,7 @@ PHP ≥ 8.1 mit `curl`, `openssl`, `pdo_mysql`, `mbstring`, `dom`, `fileinfo`, `
 | Abrechnung starten / abschliessen | – | ✓ | ✓ |
 | Status zurücksetzen, löschen, Vorlagen, Benutzer | – | – | ✓ |
 
-Admins sind der lokale Admin aus der `.env`, MiData-Personen aus `MIDATA_ADMIN_IDS` und Personen, die ein Admin unter *Admin → Benutzer* befördert.
+Admins sind der lokale Admin aus der `.env`, MiData-Personen aus `MIDATA_ADMIN_IDS` und Personen (MiData oder eigenes Konto), die ein Admin unter *Admin → Benutzer* befördert.
 
 ## Ablauf eines Budgets
 

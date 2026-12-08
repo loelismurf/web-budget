@@ -7,6 +7,7 @@ Budgets nach Excel-Vorlage PBS-Lagerbudget (cudesch) erstellen. Nach dem Lager A
 
 ## Architektur
 - `api/*.php`: JSON-Endpunkte, `?aktion=...`. Alle laden `includes/bootstrap.php` (env, Session, DB, CSRF über `X-CSRF-Token`, Auth, AES-GCM-Verschlüsselung, cURL-Helper `http_anfrage`).
+- Login: lokale Konten (`api/auth.php` `login` mit Benutzername oder E-Mail, `registrieren` je nach `REGISTRIERUNG=freischaltung|offen|aus`, Honeypot `website`) und optional MiData. Freigeschaltet = `aktiv=1`. «Wartet auf Freischaltung» = `aktiv=0` und `last_login IS NULL`.
 - `oauth/midata.php`: MiData-OAuth-Start und -Callback (State, Token, `/oauth/profile` mit `X-Scope: with_roles`). Optional mit Gruppenfilter `MIDATA_ERLAUBTE_GRUPPEN` und Auto-Admins `MIDATA_ADMIN_IDS`.
 - `includes/nextcloud.php`: **Login Flow v2** (App-Passwort pro User, verschlüsselt in `nc_verbindungen`) und WebDAV (PROPFIND/PUT/MKCOL/DELETE/SEARCH).
   - Budgetordner werden über die **`oc:fileid`** identifiziert. Der Pfad pro User wird in `budget_nc_pfade` gecacht (5 min). Erst wird der bekannte Pfad geprüft, dann WebDAV-SEARCH nach fileid (geteilte Ordner liegen bei jedem User anders).
