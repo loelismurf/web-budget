@@ -24,6 +24,33 @@ function midata_redirect_uri(): string
     return env('MIDATA_REDIRECT_URI') ?? app_url('oauth/midata.php');
 }
 
+/**
+ * Scope fuer GET /oauth/profile. hitobito wertet X-Scope als GENAU EINEN Scope aus
+ * (with_roles, name oder email); mehrere Werte ("openid email name") ergeben 403.
+ * Gewaehlt wird der ergiebigste Scope, der konfiguriert und im Token auch gewaehrt ist.
+ */
+function midata_profil_scope(?string $tokenScope): string
+{
+    $liste = static fn (?string $s): array => array_values(array_filter(preg_split('/[\s,]+/', (string) $s) ?: []));
+    $gewuenscht = $liste(env('MIDATA_PROFIL_SCOPE', env('MIDATA_SCOPE', 'with_roles')));
+    $gewaehrt = $liste($tokenScope ?? env('MIDATA_SCOPE', 'with_roles'));
+    foreach (['with_roles', 'name', 'email'] as $s) {
+        if (in_array($s, $gewuenscht, true) && in_array($s, $gewaehrt, true)) { return $s; }
+    }
+    foreach (['with_roles', 'name', 'email'] as $s) {
+        if (in_array($s, $gewaehrt, true)) { return $s; }
+    }
+    return ''; // ohne X-Scope liefert MiData nur id und email
+}
+
+/** Kurze, unbedenkliche Fehlerangabe aus einer MiData-Antwort (z.B. "invalid_grant"). */
+function midata_fehlertext(array $r): string
+{
+    $j = json_decode($r['body'], true);
+    $text = is_array($j) ? (string) ($j['error_description'] ?? $j['error'] ?? '') : '';
+    return 'HTTP ' . $r['status'] . ($text !== '' ? ', ' . mb_substr($text, 0, 200) : '');
+}
+
 function zurueck_mit_fehler(string $meldung): never
 {
     $_SESSION['login_fehler'] = $meldung;
@@ -76,19 +103,18 @@ $r = http_anfrage('POST', midata_url('/oauth/token'), [
 ]);
 $token = json_decode($r['body'], true);
 if ($r['status'] !== 200 || empty($token['access_token'])) {
-    throw new RuntimeException('Token-Abruf fehlgeschlagen (HTTP ' . $r['status'] . ')');
+    error_log('[riko-budget] MiData Token: ' . $r['status'] . ' ' . mb_substr($r['body'], 0, 500));
+    zurueck_mit_fehler('Anmeldung über MiData fehlgeschlagen (Token: ' . midata_fehlertext($r) . ')');
 }
 
-$r = http_anfrage('GET', midata_url('/oauth/profile'), [
-    'headers' => [
-        'Authorization: Bearer ' . $token['access_token'],
-        'X-Scope: ' . env('MIDATA_PROFIL_SCOPE', 'with_roles'),
-        'Accept: application/json',
-    ],
-]);
+$profilScope = midata_profil_scope(isset($token['scope']) ? (string) $token['scope'] : null);
+$kopf = ['Authorization: Bearer ' . $token['access_token'], 'Accept: application/json'];
+if ($profilScope !== '') { $kopf[] = 'X-Scope: ' . $profilScope; }
+$r = http_anfrage('GET', midata_url('/oauth/profile'), ['headers' => $kopf]);
 $profil = json_decode($r['body'], true);
 if ($r['status'] !== 200 || empty($profil['id'])) {
-    throw new RuntimeException('Profil-Abruf fehlgeschlagen (HTTP ' . $r['status'] . ')');
+    error_log('[riko-budget] MiData Profil (X-Scope ' . $profilScope . '): ' . $r['status'] . ' ' . mb_substr($r['body'], 0, 500));
+    zurueck_mit_fehler('Anmeldung über MiData fehlgeschlagen (Profil mit Scope «' . $profilScope . '»: ' . midata_fehlertext($r) . ')');
 }
 
 $midataId = (int) $profil['id'];
