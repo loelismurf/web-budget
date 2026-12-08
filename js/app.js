@@ -186,7 +186,7 @@ document.addEventListener('keydown', (e) => {
 
 async function route() {
   const teile = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
-  if (!S.me?.user) { renderLogin(); return; }
+  if (!S.me?.user) { if (teile[0] === 'registrieren') renderRegistrierung(); else renderLogin(); return; }
   try {
     if (teile[0] === 'budget' && teile[1]) {
       await zeigeBudget(Number(teile[1]), teile[2] || 'budget');
@@ -203,31 +203,79 @@ async function route() {
 }
 
 // ======================================================================= Login
+function loginKopf() {
+  const k = S.me?.konfig || {};
+  return `<img class="logo" src="img/logo.png" alt="Riko Spreitenbach">
+    <h1>${esc(k.app_name || 'Riko Budget')}</h1>`;
+}
+
 function renderLogin() {
   const k = S.me?.konfig || {};
+  const darfRegistrieren = k.registrierung && k.registrierung !== 'aus';
   app.innerHTML = `<div class="login-wrap"><div class="karte">
-    <img class="logo" src="img/logo.png" alt="Riko Spreitenbach">
-    <h1>${esc(k.app_name || 'Riko Budget')}</h1>
+    ${loginKopf()}
     <p class="unter">Budgets und Abrechnungen für Lager und Anlässe – mit Ablage auf der Pfadi-Nextcloud.</p>
     ${S.me?.login_fehler ? `<div class="hinweis fehler" style="text-align:left;margin:14px 0">${esc(S.me.login_fehler)}</div>` : ''}
     <div class="abstand"></div>
-    ${k.midata ? '<a class="btn primaer gross" style="width:100%" href="oauth/midata.php">Mit MiData anmelden</a>' : '<div class="hinweis warn">MiData-Login ist noch nicht konfiguriert.</div>'}
-    <details ${k.midata ? '' : 'open'}><summary>Admin-Login</summary>
-      <form id="login-form" style="margin-top:14px">
-        <div class="feld"><label for="l-user">Benutzername</label><input class="eingabe" id="l-user" autocomplete="username" required></div>
-        <div class="feld"><label for="l-pw">Passwort</label><input class="eingabe" id="l-pw" type="password" autocomplete="current-password" required></div>
-        <button class="btn" style="width:100%" type="submit">Anmelden</button>
-      </form>
-    </details>
+    ${k.midata ? '<a class="btn primaer gross" style="width:100%" href="oauth/midata.php">Mit MiData anmelden</a><div class="login-oder"><span>oder mit Benutzerkonto</span></div>' : ''}
+    <form id="login-form" class="login-form">
+      <div class="feld"><label for="l-user">Benutzername oder E-Mail</label><input class="eingabe" id="l-user" autocomplete="username" required></div>
+      <div class="feld"><label for="l-pw">Passwort</label><input class="eingabe" id="l-pw" type="password" autocomplete="current-password" required></div>
+      <button class="btn ${k.midata ? '' : 'primaer gross'}" style="width:100%" type="submit">Anmelden</button>
+    </form>
+    ${darfRegistrieren ? '<p class="login-link">Noch kein Konto? <a href="#/registrieren">Registrieren</a></p>' : ''}
   </div></div>`;
   $('#login-form').onsubmit = async (e) => {
     e.preventDefault();
     const btn = $('button[type=submit]', e.target);
     spinnerBtn(btn, true);
     try {
-      await api('api/auth.php?aktion=login', { body: { username: $('#l-user').value, passwort: $('#l-pw').value } });
+      await api('api/auth.php?aktion=login', { body: { username: $('#l-user').value.trim(), passwort: $('#l-pw').value } });
       await ladeMe();
       if (location.hash === '#/') route(); else location.hash = '#/';
+    } catch (err) { toast(err.message, 'fehler'); spinnerBtn(btn, false); }
+  };
+}
+
+function renderRegistrierung() {
+  const k = S.me?.konfig || {};
+  if (!k.registrierung || k.registrierung === 'aus') { location.hash = '#/login'; return; }
+  app.innerHTML = `<div class="login-wrap"><div class="karte">
+    ${loginKopf()}
+    <p class="unter">Konto erstellen${k.registrierung === 'freischaltung' ? ' – ein Admin schaltet es danach frei' : ''}.</p>
+    ${k.midata ? '<p class="unter">Hast du ein MiData-Konto? Dann brauchst du kein eigenes Konto: <a href="oauth/midata.php">Mit MiData anmelden</a>.</p>' : ''}
+    <div class="abstand"></div>
+    <form id="reg-form" class="login-form">
+      <div class="feld"><label for="r-name">Vor- und Nachname (Pfadiname)</label><input class="eingabe" id="r-name" autocomplete="name" maxlength="100" required placeholder="z.B. Muster Max (Fuchs)"></div>
+      <div class="feld"><label for="r-email">E-Mail</label><input class="eingabe" id="r-email" type="email" autocomplete="email" maxlength="255" required></div>
+      <div class="feld"><label for="r-user">Benutzername</label><input class="eingabe" id="r-user" autocomplete="username" minlength="3" maxlength="50" pattern="[A-Za-z0-9._\\-]{3,50}" title="3–50 Zeichen: A–Z, 0–9, . _ -" required></div>
+      <div class="feld"><label for="r-pw">Passwort (min. 10 Zeichen)</label><input class="eingabe" id="r-pw" type="password" autocomplete="new-password" minlength="10" required></div>
+      <div class="feld"><label for="r-pw2">Passwort wiederholen</label><input class="eingabe" id="r-pw2" type="password" autocomplete="new-password" minlength="10" required></div>
+      <div class="hp" aria-hidden="true"><label for="r-website">Website</label><input id="r-website" tabindex="-1" autocomplete="off"></div>
+      <button class="btn primaer gross" style="width:100%" type="submit">Registrieren</button>
+    </form>
+    <p class="login-link"><a href="#/login">Zurück zur Anmeldung</a></p>
+  </div></div>`;
+  $('#reg-form').onsubmit = async (e) => {
+    e.preventDefault();
+    if ($('#r-pw').value !== $('#r-pw2').value) { toast('Die Passwörter stimmen nicht überein', 'fehler'); return; }
+    const btn = $('button[type=submit]', e.target);
+    spinnerBtn(btn, true);
+    try {
+      const r = await api('api/auth.php?aktion=registrieren', { body: {
+        name: $('#r-name').value.trim(), email: $('#r-email').value.trim(), username: $('#r-user').value.trim(),
+        passwort: $('#r-pw').value, passwort2: $('#r-pw2').value, website: $('#r-website').value,
+      } });
+      if (r.freischaltung) {
+        const benutzer = $('#r-user').value.trim();
+        $('.karte', app).innerHTML = `${loginKopf()}
+          <div class="hinweis ok" style="text-align:left;margin:14px 0"><span>Danke! Dein Konto <b>${esc(benutzer)}</b> wurde angelegt. Sobald ein Admin es freigeschaltet hat, kannst du dich anmelden.</span></div>
+          <a class="btn" style="width:100%" href="#/login">Zur Anmeldung</a>`;
+        return;
+      }
+      await ladeMe();
+      toast('Willkommen!', 'ok');
+      location.hash = '#/';
     } catch (err) { toast(err.message, 'fehler'); spinnerBtn(btn, false); }
   };
 }
@@ -1423,7 +1471,7 @@ async function zeigeAdmin(tab) {
     const { users } = await api('api/admin.php?aktion=users');
     const wartend = users.filter((u) => !u.aktiv && !u.last_login).length;
     ziel.innerHTML = `${wartend ? `<div class="hinweis warn" style="margin-bottom:12px">${wartend} Person(en) warten auf Freischaltung – Häkchen bei «Aktiv» setzen.</div>` : ''}
-      <div class="zeile-flex" style="margin-bottom:12px"><span class="unter">MiData-Benutzer werden beim ersten Login automatisch angelegt.</span><span class="spacer"></span><button class="btn" id="u-neu">＋ Lokalen Admin anlegen</button></div>
+      <div class="zeile-flex" style="margin-bottom:12px"><span class="unter">MiData-Benutzer werden beim ersten Login automatisch angelegt, lokale Konten über «Registrieren» auf der Anmeldeseite.</span><span class="spacer"></span><button class="btn" id="u-neu">＋ Lokalen Admin anlegen</button></div>
       <div class="karte tabelle-scroll"><table class="admin-tabelle"><thead><tr><th>Name</th><th>Login</th><th>MiData-Rollen</th><th>Nextcloud</th><th>Letzter Login</th><th>Rolle</th><th>Aktiv</th></tr></thead><tbody>
       ${users.map((u) => `<tr><td><b>${esc(u.display_name || u.username)}</b>${!u.aktiv && !u.last_login ? ' <span class="pill abrechnung">wartet auf Freischaltung</span>' : ''}<div class="unter">${esc(u.email || '')}</div></td>
         <td>${u.midata_id ? 'MiData #' + u.midata_id : 'lokal: ' + esc(u.username)}</td>
@@ -1472,7 +1520,7 @@ async function zeigeAdmin(tab) {
       if (new URL(soll).host === location.host) { location.replace('https://' + location.host + location.pathname + location.search + location.hash); return; }
     } catch { /* ungueltige APP_URL - ignorieren */ }
   }
-  const ziel = !S.me.user ? '#/login' : location.hash.startsWith('#/login') ? '#/' : null;
+  const ziel = !S.me.user ? (location.hash.startsWith('#/registrieren') ? null : '#/login') : /^#\/(login|registrieren)/.test(location.hash) ? '#/' : null;
   if (ziel && location.hash !== ziel) { letzterHash = ziel; location.hash = ziel; return; } // hashchange rendert
   route();
 })();

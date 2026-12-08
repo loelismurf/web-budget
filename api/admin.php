@@ -62,7 +62,10 @@ if ($aktion === 'system') {
         $checks[] = ["PHP-Erweiterung $ext", extension_loaded($ext), extension_loaded($ext) ? 'ok' : 'fehlt'];
     }
     $checks[] = ['APP_KEY gesetzt', (function () { try { app_schluessel(); return true; } catch (Throwable $e) { return false; } })(), ''];
-    $checks[] = ['MiData OAuth konfiguriert', env('MIDATA_CLIENT_ID') !== null && env('MIDATA_CLIENT_SECRET') !== null, env('MIDATA_URL', 'https://db.scout.ch')];
+    $midataAn = env('MIDATA_CLIENT_ID') !== null && env('MIDATA_CLIENT_SECRET') !== null;
+    $checks[] = ['MiData-Login (optional)', true, $midataAn ? 'aktiv – ' . env('MIDATA_URL', 'https://db.scout.ch') : 'nicht konfiguriert (MIDATA_CLIENT_ID / MIDATA_CLIENT_SECRET leer)'];
+    $reg = strtolower((string) env('REGISTRIERUNG', 'freischaltung'));
+    $checks[] = ['Registrierung lokaler Konten', true, ['offen' => 'offen – neue Konten sind sofort aktiv', 'aus' => 'aus – nur Admins legen Konten an'][$reg] ?? 'mit Freischaltung durch Admin'];
     $checks[] = ['APP_URL gesetzt', env('APP_URL') !== null, env('APP_URL', '(automatisch: ' . app_url() . ')')];
     try {
         $r = http_anfrage('GET', nc_basis() . '/status.php', ['timeout' => 8]);

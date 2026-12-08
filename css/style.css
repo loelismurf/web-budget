@@ -115,6 +115,11 @@ textarea.eingabe { min-height: 70px; resize: vertical; }
 .login-wrap .karte { padding: 32px; text-align: center; }
 .login-wrap .logo { height: 110px; width: auto; display: block; margin: 0 auto 12px; }
 .login-wrap details { margin-top: 22px; text-align: left; }
+.login-wrap .login-form { margin-top: 6px; text-align: left; }
+.login-wrap .login-oder { display: flex; align-items: center; gap: 10px; margin: 22px 0 14px; color: var(--text-3); font-size: 13px; }
+.login-wrap .login-oder::before, .login-wrap .login-oder::after { content: ''; flex: 1; border-top: 1px solid var(--rand, #e5e7eb); }
+.login-wrap .login-link { margin: 18px 0 0; font-size: 14px; color: var(--text-3); }
+.login-wrap .hp { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
 .login-wrap summary { cursor: pointer; color: var(--text-3); font-size: 13px; text-align: center; }
 
 /* ---------- Uebersicht */
